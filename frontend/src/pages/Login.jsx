@@ -23,6 +23,8 @@ export default function Login() {
       toast.success(`Welcome back, ${user.username}!`);
       if (user.role === 'DELIVERY') {
         navigate('/delivery');
+      } else if (user.role === 'RESTAURANT_OWNER') {
+        navigate('/owner');
       } else if (redirectUrl) {
         navigate(`/${redirectUrl}`);
       } else {
@@ -105,38 +107,52 @@ export default function Login() {
           <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', marginBottom: 8, textAlign: 'center' }}>
             Quick Demo Logins (Click to autofill)
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
             <button
               type="button"
               onClick={() => fillDemo('demo', 'demo1234')}
               style={{
-                flex: 1,
-                padding: '8px',
+                padding: '8px 4px',
                 borderRadius: 'var(--radius-sm)',
                 border: '1px solid var(--border)',
                 background: 'var(--bg)',
-                fontSize: '0.82rem',
+                fontSize: '0.8rem',
                 fontWeight: 600,
                 cursor: 'pointer',
               }}
             >
-              👤 Customer (demo)
+              👤 Customer
+            </button>
+            <button
+              type="button"
+              onClick={() => fillDemo('owner1', 'owner1234')}
+              style={{
+                padding: '8px 4px',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--border)',
+                background: 'rgba(255,107,53,0.08)',
+                color: 'var(--primary)',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              🏪 Partner
             </button>
             <button
               type="button"
               onClick={() => fillDemo('rider', 'rider1234')}
               style={{
-                flex: 1,
-                padding: '8px',
+                padding: '8px 4px',
                 borderRadius: 'var(--radius-sm)',
                 border: '1px solid var(--border)',
                 background: 'var(--bg)',
-                fontSize: '0.82rem',
+                fontSize: '0.8rem',
                 fontWeight: 600,
                 cursor: 'pointer',
               }}
             >
-              🚴 Rider (rider)
+              🚴 Rider
             </button>
           </div>
         </div>

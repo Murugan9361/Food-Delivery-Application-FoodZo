@@ -153,6 +153,29 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
 
         {/* Right: Actions */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+          {/* Restaurant Owner Dashboard Button */}
+          {user?.role === 'RESTAURANT_OWNER' && (
+            <Link
+              to="/owner"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 14px',
+                borderRadius: 'var(--radius-pill)',
+                backgroundColor: 'var(--primary)',
+                color: '#FFFFFF',
+                fontSize: '0.85rem',
+                fontWeight: 700,
+                textDecoration: 'none',
+                boxShadow: 'var(--shadow-sm)',
+              }}
+            >
+              <Store size={16} />
+              <span>Partner Dashboard</span>
+            </Link>
+          )}
+
           {/* Desktop Search */}
           {user?.role !== 'DELIVERY' && user?.role !== 'RESTAURANT_OWNER' && (
             <Link

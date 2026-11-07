@@ -385,7 +385,16 @@ export default function RestaurantPage() {
       )}
 
       {/* 4. Categorized Dishes List */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+      {filteredCategories.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: '3rem 1rem', background: 'var(--surface)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
+          <ShoppingBag size={40} style={{ color: 'var(--muted)', margin: '0 auto 1rem', opacity: 0.6 }} />
+          <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 0.5rem' }}>No Menu Dishes Available</h3>
+          <p style={{ color: 'var(--muted)', fontSize: '0.9rem', margin: 0 }}>
+            {menuSearch ? 'No dishes match your search query.' : 'This restaurant is setting up its kitchen menu. Please check back shortly.'}
+          </p>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
         {filteredCategories.map((cat) => (
           <div key={cat.category} ref={(el) => (categoryRefs.current[cat.category] = el)}>
             <h3
@@ -497,6 +506,7 @@ export default function RestaurantPage() {
           </div>
         ))}
       </div>
+      )}
 
       {/* 5. Reviews Section */}
       {restaurant.reviews && restaurant.reviews.length > 0 && (
