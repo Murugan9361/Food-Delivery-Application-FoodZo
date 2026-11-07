@@ -514,7 +514,28 @@ export default function OwnerOrders() {
                           {/* Card Header: Order ID & Time */}
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                             <div>
-                              <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>#{o.id}</div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                <span style={{ fontWeight: 800, fontSize: '0.95rem' }}>#{o.id}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedOrder(o);
+                                    setActionModal('details');
+                                  }}
+                                  title="View Order Breakdown"
+                                  style={{
+                                    background: 'none',
+                                    border: 'none',
+                                    color: 'var(--muted)',
+                                    cursor: 'pointer',
+                                    padding: '2px',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                  }}
+                                >
+                                  <Eye size={14} />
+                                </button>
+                              </div>
                               <div style={{ fontSize: '0.72rem', color: 'var(--muted)' }}>
                                 {new Date(o.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                               </div>
@@ -819,6 +840,131 @@ export default function OwnerOrders() {
         </Modal>
       )}
 
+      {/* FULL ORDER DETAILS MODAL */}
+      {actionModal === 'details' && selectedOrder && (
+        <Modal
+          isOpen={true}
+          onClose={() => setActionModal(null)}
+          title={`Order #${selectedOrder.id} Full Breakdown`}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', fontSize: '0.85rem' }}>
+            {/* Status & PIN Banner */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: 'var(--bg)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)' }}>
+              <div>
+                <span style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Current Status: </span>
+                <Badge variant={selectedOrder.status === 'DELIVERED' ? 'success' : selectedOrder.status === 'PLACED' ? 'danger' : 'primary'}>
+                  {selectedOrder.status}
+                </Badge>
+              </div>
+              {selectedOrder.delivery_otp && (
+                <div style={{ fontWeight: 800, color: 'var(--primary)', fontSize: '0.95rem' }}>
+                  Handover OTP: {selectedOrder.delivery_otp}
+                </div>
+              )}
+            </div>
+
+            {/* Customer & Delivery Destination */}
+            <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '0.85rem' }}>
+              <div style={{ fontWeight: 700, marginBottom: '0.35rem' }}>Customer & Delivery Info</div>
+              <div style={{ color: 'var(--ink)', fontWeight: 600 }}>{selectedOrder.customer_username}</div>
+              {selectedOrder.phone && (
+                <div style={{ color: 'var(--muted)', marginTop: '0.2rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                  <Phone size={13} />
+                  <a href={`tel:${selectedOrder.phone}`} style={{ color: 'var(--primary)', textDecoration: 'none' }}>
+                    {selectedOrder.phone}
+                  </a>
+                </div>
+              )}
+              {selectedOrder.address && (
+                <div style={{ color: 'var(--muted)', marginTop: '0.3rem', display: 'flex', alignItems: 'flex-start', gap: '0.3rem' }}>
+                  <MapPin size={13} style={{ flexShrink: 0, marginTop: 2 }} />
+                  <span>{selectedOrder.address}</span>
+                </div>
+              )}
+              {selectedOrder.instructions && (
+                <div style={{ marginTop: '0.4rem', color: 'var(--warning)', fontStyle: 'italic', backgroundColor: 'rgba(245, 166, 35, 0.08)', padding: '0.35rem 0.6rem', borderRadius: 'var(--radius-sm)' }}>
+                  Cooking Instructions: "{selectedOrder.instructions}"
+                </div>
+              )}
+            </div>
+
+            {/* Delivery Partner Info */}
+            {selectedOrder.delivery_partner_username && (
+              <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '0.85rem', backgroundColor: 'rgba(139, 92, 246, 0.05)' }}>
+                <div style={{ fontWeight: 700, color: '#8B5CF6', marginBottom: '0.2rem' }}>Assigned Delivery Partner</div>
+                <div style={{ fontWeight: 600 }}>{selectedOrder.delivery_partner_username}</div>
+                {selectedOrder.delivery_partner_phone && (
+                  <div style={{ color: 'var(--muted)', fontSize: '0.8rem', marginTop: '0.2rem' }}>
+                    Rider Phone: {selectedOrder.delivery_partner_phone}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Dishes / Items */}
+            <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '0.85rem' }}>
+              <div style={{ fontWeight: 700, marginBottom: '0.4rem' }}>Dishes Ordered</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                {selectedOrder.items?.map((it, idx) => (
+                  <div key={idx} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>
+                      <strong style={{ color: 'var(--primary)' }}>{it.quantity}x</strong> {it.menu_item_name}
+                      {it.variant_name && <span style={{ color: 'var(--muted)', fontSize: '0.78rem' }}> ({it.variant_name})</span>}
+                    </span>
+                    <span style={{ fontWeight: 600 }}>₹{it.price}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Bill Financials */}
+            <div style={{ backgroundColor: 'var(--bg)', padding: '0.85rem', borderRadius: 'var(--radius-md)', display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--muted)' }}>Food Subtotal</span>
+                <span>₹{selectedOrder.subtotal || selectedOrder.total}</span>
+              </div>
+              {Number(selectedOrder.discount) > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--success)' }}>
+                  <span>Coupon Discount ({selectedOrder.coupon_code || 'PROMO'})</span>
+                  <span>-₹{selectedOrder.discount}</span>
+                </div>
+              )}
+              {Number(selectedOrder.delivery_fee) > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--muted)' }}>
+                  <span>Delivery Fee</span>
+                  <span>₹{selectedOrder.delivery_fee}</span>
+                </div>
+              )}
+              {Number(selectedOrder.tax) > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--muted)' }}>
+                  <span>Taxes & GST (5%)</span>
+                  <span>₹{selectedOrder.tax}</span>
+                </div>
+              )}
+              {Number(selectedOrder.platform_fee) > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--muted)' }}>
+                  <span>Packaging & Platform</span>
+                  <span>₹{selectedOrder.platform_fee}</span>
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: '1.05rem', borderTop: '1px solid var(--border)', paddingTop: '0.4rem', marginTop: '0.2rem' }}>
+                <span>Order Total</span>
+                <span style={{ color: 'var(--primary)' }}>₹{selectedOrder.total}</span>
+              </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: '0.2rem' }}>
+                Payment Method: {selectedOrder.payment_method} · Settlement: {selectedOrder.payment_status}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.4rem' }}>
+              <Button variant="primary" onClick={() => setActionModal(null)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
       {/* REJECT ORDER MODAL */}
       {actionModal === 'reject' && selectedOrder && (
         <Modal
@@ -887,6 +1033,131 @@ export default function OwnerOrders() {
                 disabled={submittingAction}
               >
                 {submittingAction ? 'Rejecting...' : 'Confirm Rejection & Refund'}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* FULL ORDER DETAILS MODAL */}
+      {actionModal === 'details' && selectedOrder && (
+        <Modal
+          isOpen={true}
+          onClose={() => setActionModal(null)}
+          title={`Order #${selectedOrder.id} Full Breakdown`}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', fontSize: '0.85rem' }}>
+            {/* Status & PIN Banner */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: 'var(--bg)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)' }}>
+              <div>
+                <span style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Current Status: </span>
+                <Badge variant={selectedOrder.status === 'DELIVERED' ? 'success' : selectedOrder.status === 'PLACED' ? 'danger' : 'primary'}>
+                  {selectedOrder.status}
+                </Badge>
+              </div>
+              {selectedOrder.delivery_otp && (
+                <div style={{ fontWeight: 800, color: 'var(--primary)', fontSize: '0.95rem' }}>
+                  Handover OTP: {selectedOrder.delivery_otp}
+                </div>
+              )}
+            </div>
+
+            {/* Customer & Delivery Destination */}
+            <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '0.85rem' }}>
+              <div style={{ fontWeight: 700, marginBottom: '0.35rem' }}>Customer & Delivery Info</div>
+              <div style={{ color: 'var(--ink)', fontWeight: 600 }}>{selectedOrder.customer_username}</div>
+              {selectedOrder.phone && (
+                <div style={{ color: 'var(--muted)', marginTop: '0.2rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                  <Phone size={13} />
+                  <a href={`tel:${selectedOrder.phone}`} style={{ color: 'var(--primary)', textDecoration: 'none' }}>
+                    {selectedOrder.phone}
+                  </a>
+                </div>
+              )}
+              {selectedOrder.address && (
+                <div style={{ color: 'var(--muted)', marginTop: '0.3rem', display: 'flex', alignItems: 'flex-start', gap: '0.3rem' }}>
+                  <MapPin size={13} style={{ flexShrink: 0, marginTop: 2 }} />
+                  <span>{selectedOrder.address}</span>
+                </div>
+              )}
+              {selectedOrder.instructions && (
+                <div style={{ marginTop: '0.4rem', color: 'var(--warning)', fontStyle: 'italic', backgroundColor: 'rgba(245, 166, 35, 0.08)', padding: '0.35rem 0.6rem', borderRadius: 'var(--radius-sm)' }}>
+                  Cooking Instructions: "{selectedOrder.instructions}"
+                </div>
+              )}
+            </div>
+
+            {/* Delivery Partner Info */}
+            {selectedOrder.delivery_partner_username && (
+              <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '0.85rem', backgroundColor: 'rgba(139, 92, 246, 0.05)' }}>
+                <div style={{ fontWeight: 700, color: '#8B5CF6', marginBottom: '0.2rem' }}>Assigned Delivery Partner</div>
+                <div style={{ fontWeight: 600 }}>{selectedOrder.delivery_partner_username}</div>
+                {selectedOrder.delivery_partner_phone && (
+                  <div style={{ color: 'var(--muted)', fontSize: '0.8rem', marginTop: '0.2rem' }}>
+                    Rider Phone: {selectedOrder.delivery_partner_phone}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Dishes / Items */}
+            <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '0.85rem' }}>
+              <div style={{ fontWeight: 700, marginBottom: '0.4rem' }}>Dishes Ordered</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                {selectedOrder.items?.map((it, idx) => (
+                  <div key={idx} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>
+                      <strong style={{ color: 'var(--primary)' }}>{it.quantity}x</strong> {it.menu_item_name}
+                      {it.variant_name && <span style={{ color: 'var(--muted)', fontSize: '0.78rem' }}> ({it.variant_name})</span>}
+                    </span>
+                    <span style={{ fontWeight: 600 }}>₹{it.price}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Bill Financials */}
+            <div style={{ backgroundColor: 'var(--bg)', padding: '0.85rem', borderRadius: 'var(--radius-md)', display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--muted)' }}>Food Subtotal</span>
+                <span>₹{selectedOrder.subtotal || selectedOrder.total}</span>
+              </div>
+              {Number(selectedOrder.discount) > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--success)' }}>
+                  <span>Coupon Discount ({selectedOrder.coupon_code || 'PROMO'})</span>
+                  <span>-₹{selectedOrder.discount}</span>
+                </div>
+              )}
+              {Number(selectedOrder.delivery_fee) > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--muted)' }}>
+                  <span>Delivery Fee</span>
+                  <span>₹{selectedOrder.delivery_fee}</span>
+                </div>
+              )}
+              {Number(selectedOrder.tax) > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--muted)' }}>
+                  <span>Taxes & GST (5%)</span>
+                  <span>₹{selectedOrder.tax}</span>
+                </div>
+              )}
+              {Number(selectedOrder.platform_fee) > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--muted)' }}>
+                  <span>Packaging & Platform</span>
+                  <span>₹{selectedOrder.platform_fee}</span>
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: '1.05rem', borderTop: '1px solid var(--border)', paddingTop: '0.4rem', marginTop: '0.2rem' }}>
+                <span>Order Total</span>
+                <span style={{ color: 'var(--primary)' }}>₹{selectedOrder.total}</span>
+              </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: '0.2rem' }}>
+                Payment Method: {selectedOrder.payment_method} · Settlement: {selectedOrder.payment_status}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.4rem' }}>
+              <Button variant="primary" onClick={() => setActionModal(null)}>
+                Close
               </Button>
             </div>
           </div>

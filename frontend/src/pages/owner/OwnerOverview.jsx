@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import {
   DollarSign, ShoppingBag, Star, Clock, AlertCircle,
-  CheckCircle, XCircle, ChefHat, Bike, Volume2, RefreshCw
+  CheckCircle, XCircle, ChefHat, Bike, Volume2, RefreshCw,
+  Phone, MapPin, Eye, ArrowRight
 } from 'lucide-react';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
@@ -209,13 +211,36 @@ export default function OwnerOverview() {
 
       {/* Kanban Order Dispatch Board */}
       <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-          <h3 style={{ fontSize: '1.15rem', fontWeight: 800, margin: 0 }}>
-            Live Dispatch Board
-          </h3>
-          <span style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
-            Orders auto-refresh every 5 seconds
-          </span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div>
+            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, margin: 0 }}>
+              Live Dispatch Board
+            </h3>
+            <span style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+              Kitchen dispatch queue · Auto-sync every 5 seconds
+            </span>
+          </div>
+
+          <Link
+            to="/owner/orders"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              fontSize: '0.82rem',
+              fontWeight: 700,
+              color: 'var(--primary)',
+              textDecoration: 'none',
+              padding: '0.45rem 0.9rem',
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: 'rgba(255, 107, 53, 0.08)',
+              border: '1px solid rgba(255, 107, 53, 0.25)',
+              transition: 'all 0.15s ease',
+            }}
+          >
+            <span>Open Full Live Board</span>
+            <ArrowRight size={14} />
+          </Link>
         </div>
 
         <div
@@ -256,9 +281,16 @@ export default function OwnerOverview() {
                       <span style={{ fontWeight: 700, color: 'var(--primary)' }}>₹{o.total}</span>
                     </div>
 
-                    <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginBottom: '0.6rem' }}>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginBottom: '0.4rem' }}>
                       Customer: <strong>{o.customer_username}</strong> · {o.payment_method}
                     </div>
+
+                    {o.phone && (
+                      <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                        <Phone size={12} />
+                        <a href={`tel:${o.phone}`} style={{ color: 'inherit', textDecoration: 'none' }}>{o.phone}</a>
+                      </div>
+                    )}
 
                     <div style={{ fontSize: '0.85rem', marginBottom: '0.75rem', lineHeight: 1.4 }}>
                       {o.items?.map((it, idx) => (
@@ -268,7 +300,7 @@ export default function OwnerOverview() {
                       ))}
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.4rem' }}>
                       <Button
                         size="sm"
                         variant="primary"
@@ -276,7 +308,7 @@ export default function OwnerOverview() {
                           setSelectedOrder(o);
                           setActionModal('accept');
                         }}
-                        style={{ justifyContent: 'center' }}
+                        style={{ justifyContent: 'center', padding: '0.4rem 0.2rem', fontSize: '0.78rem' }}
                       >
                         Accept
                       </Button>
@@ -287,9 +319,20 @@ export default function OwnerOverview() {
                           setSelectedOrder(o);
                           setActionModal('reject');
                         }}
-                        style={{ justifyContent: 'center', color: 'var(--danger)', borderColor: 'var(--danger)' }}
+                        style={{ justifyContent: 'center', padding: '0.4rem 0.2rem', fontSize: '0.78rem', color: 'var(--danger)', borderColor: 'var(--danger)' }}
                       >
                         Reject
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setSelectedOrder(o);
+                          setActionModal('details');
+                        }}
+                        style={{ justifyContent: 'center', padding: '0.4rem 0.2rem', fontSize: '0.78rem' }}
+                      >
+                        Details
                       </Button>
                     </div>
                   </div>
@@ -330,9 +373,16 @@ export default function OwnerOverview() {
                       </Badge>
                     </div>
 
-                    <div style={{ fontSize: '0.8rem', color: 'var(--muted)', marginBottom: '0.5rem' }}>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--muted)', marginBottom: '0.4rem' }}>
                       Prep time: {o.prep_time_min || 20} mins · ₹{o.total}
                     </div>
+
+                    {o.phone && (
+                      <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                        <Phone size={12} />
+                        <a href={`tel:${o.phone}`} style={{ color: 'inherit', textDecoration: 'none' }}>{o.phone}</a>
+                      </div>
+                    )}
 
                     <div style={{ fontSize: '0.85rem', marginBottom: '0.75rem', lineHeight: 1.4 }}>
                       {o.items?.map((it, idx) => (
@@ -342,25 +392,38 @@ export default function OwnerOverview() {
                       ))}
                     </div>
 
-                    {o.status === 'ACCEPTED' ? (
+                    <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '0.4rem' }}>
+                      {o.status === 'ACCEPTED' ? (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          onClick={() => handleStatusAdvance(o.id, 'PREPARING')}
+                          style={{ justifyContent: 'center' }}
+                        >
+                          Start Cooking
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="success"
+                          onClick={() => handleStatusAdvance(o.id, 'READY')}
+                          style={{ justifyContent: 'center' }}
+                        >
+                          Mark Ready
+                        </Button>
+                      )}
                       <Button
                         size="sm"
-                        variant="primary"
-                        onClick={() => handleStatusAdvance(o.id, 'PREPARING')}
-                        style={{ width: '100%', justifyContent: 'center' }}
+                        variant="ghost"
+                        onClick={() => {
+                          setSelectedOrder(o);
+                          setActionModal('details');
+                        }}
+                        style={{ justifyContent: 'center', fontSize: '0.78rem' }}
                       >
-                        Start Cooking
+                        Details
                       </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="success"
-                        onClick={() => handleStatusAdvance(o.id, 'READY')}
-                        style={{ width: '100%', justifyContent: 'center' }}
-                      >
-                        Mark Ready for Rider
-                      </Button>
-                    )}
+                    </div>
                   </div>
                 ))
               )}
@@ -397,6 +460,13 @@ export default function OwnerOverview() {
                       <span style={{ fontWeight: 700 }}>₹{o.total}</span>
                     </div>
 
+                    {o.delivery_otp && (
+                      <div style={{ backgroundColor: 'rgba(27, 166, 114, 0.12)', padding: '0.35rem 0.6rem', borderRadius: 'var(--radius-sm)', fontSize: '0.8rem', fontWeight: 800, color: 'var(--success)', display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                        <span>Handover OTP:</span>
+                        <span>{o.delivery_otp}</span>
+                      </div>
+                    )}
+
                     <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginBottom: '0.5rem' }}>
                       {o.delivery_partner_username ? (
                         <span>Rider assigned: <strong>{o.delivery_partner_username}</strong></span>
@@ -405,8 +475,21 @@ export default function OwnerOverview() {
                       )}
                     </div>
 
-                    <div style={{ fontSize: '0.82rem', color: 'var(--ink)' }}>
-                      Packed & labeled. Hand over to delivery partner on arrival.
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
+                        Packed & labeled
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setSelectedOrder(o);
+                          setActionModal('details');
+                        }}
+                        style={{ fontSize: '0.78rem' }}
+                      >
+                        Details
+                      </Button>
                     </div>
                   </div>
                 ))
@@ -446,8 +529,19 @@ export default function OwnerOverview() {
                     <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>
                       Rider: <strong>{o.delivery_partner_username}</strong>
                     </div>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--success)', marginTop: '0.4rem', fontWeight: 600 }}>
-                      En route to customer
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.4rem' }}>
+                      <span style={{ fontSize: '0.78rem', color: 'var(--success)', fontWeight: 600 }}>En route to customer</span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setSelectedOrder(o);
+                          setActionModal('details');
+                        }}
+                        style={{ fontSize: '0.78rem' }}
+                      >
+                        Details
+                      </Button>
                     </div>
                   </div>
                 ))
@@ -464,40 +558,52 @@ export default function OwnerOverview() {
         title={`Accept Order #${selectedOrder?.id}`}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '0.5rem 0' }}>
-          <p style={{ color: 'var(--muted)', fontSize: '0.9rem', margin: 0 }}>
+          <p style={{ color: 'var(--muted)', fontSize: '0.85rem', margin: 0 }}>
             Specify the estimated preparation time before the food is ready for rider pickup.
           </p>
 
           <div>
-            <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.4rem' }}>
-              Preparation Time (Minutes)
+            <label style={{ fontSize: '0.85rem', fontWeight: 700, display: 'block', marginBottom: '0.4rem' }}>
+              Kitchen Prep Time: {acceptPrepTime} mins
             </label>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              {[15, 20, 30, 45].map((t) => (
+            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+              {[10, 15, 20, 25, 30, 45].map((t) => (
                 <button
                   key={t}
                   type="button"
                   onClick={() => setAcceptPrepTime(t)}
                   style={{
-                    flex: 1,
-                    padding: '0.5rem',
-                    borderRadius: 'var(--radius-md)',
+                    padding: '0.45rem 0.85rem',
+                    borderRadius: 999,
                     border: acceptPrepTime === t ? '2px solid var(--primary)' : '1px solid var(--border)',
-                    backgroundColor: acceptPrepTime === t ? 'rgba(255,107,53,0.1)' : 'var(--surface)',
+                    backgroundColor: acceptPrepTime === t ? 'rgba(255,107,53,0.12)' : 'var(--surface)',
                     color: acceptPrepTime === t ? 'var(--primary)' : 'var(--ink)',
-                    fontWeight: 700,
+                    fontWeight: acceptPrepTime === t ? 800 : 600,
                     cursor: 'pointer',
+                    fontSize: '0.85rem',
                   }}
                 >
-                  {t}m
+                  +{t}m
                 </button>
               ))}
             </div>
           </div>
 
+          {selectedOrder?.items && (
+            <div style={{ backgroundColor: 'var(--bg)', padding: '0.75rem', borderRadius: 'var(--radius-md)', fontSize: '0.82rem' }}>
+              <div style={{ fontWeight: 700, marginBottom: '0.3rem' }}>Dishes to Cook:</div>
+              {selectedOrder.items.map((it, idx) => (
+                <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', padding: '0.2rem 0' }}>
+                  <span>{it.quantity}x {it.menu_item_name} {it.variant_name ? `(${it.variant_name})` : ''}</span>
+                  <span style={{ fontWeight: 600 }}>₹{it.price}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
             <Button variant="outline" onClick={() => setActionModal(null)}>Cancel</Button>
-            <Button variant="primary" onClick={handleAcceptOrder}>Confirm & Accept</Button>
+            <Button variant="primary" onClick={handleAcceptOrder}>Confirm & Accept ({acceptPrepTime}m)</Button>
           </div>
         </div>
       </Modal>
@@ -509,17 +615,18 @@ export default function OwnerOverview() {
         title={`Reject Order #${selectedOrder?.id}`}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '0.5rem 0' }}>
-          <p style={{ color: 'var(--muted)', fontSize: '0.9rem', margin: 0 }}>
-            Please select or enter the reason for rejecting this order:
-          </p>
+          <div style={{ backgroundColor: 'rgba(229, 72, 77, 0.08)', padding: '0.65rem 0.85rem', borderRadius: 'var(--radius-md)', fontSize: '0.8rem', color: 'var(--danger)' }}>
+            Rejecting will automatically process an immediate refund of ₹{selectedOrder?.total} to customer wallet.
+          </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
             {[
               'Kitchen is currently full of orders',
-              'Item ingredients are out of stock',
+              'Key item ingredients are out of stock',
               'Store closing early for maintenance',
+              'Item no longer available on menu',
             ].map((r) => (
-              <label key={r} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.88rem', cursor: 'pointer' }}>
+              <label key={r} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', cursor: 'pointer', padding: '0.35rem 0' }}>
                 <input
                   type="radio"
                   name="reason"
@@ -538,11 +645,107 @@ export default function OwnerOverview() {
               style={{ backgroundColor: 'var(--danger)', borderColor: 'var(--danger)' }}
               onClick={handleRejectOrder}
             >
-              Reject Order
+              Confirm Rejection & Refund
             </Button>
           </div>
         </div>
       </Modal>
+
+      {/* Full Order Details Modal */}
+      {actionModal === 'details' && selectedOrder && (
+        <Modal
+          isOpen={true}
+          onClose={() => setActionModal(null)}
+          title={`Order #${selectedOrder.id} Breakdown`}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', fontSize: '0.85rem' }}>
+            {/* Header Status & OTP */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: 'var(--bg)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)' }}>
+              <div>
+                <span style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Status: </span>
+                <Badge variant={selectedOrder.status === 'DELIVERED' ? 'success' : selectedOrder.status === 'PLACED' ? 'danger' : 'primary'}>
+                  {selectedOrder.status}
+                </Badge>
+              </div>
+              {selectedOrder.delivery_otp && (
+                <div style={{ fontWeight: 800, color: 'var(--primary)', fontSize: '0.9rem' }}>
+                  Handover PIN: {selectedOrder.delivery_otp}
+                </div>
+              )}
+            </div>
+
+            {/* Customer & Address */}
+            <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '0.85rem' }}>
+              <div style={{ fontWeight: 700, marginBottom: '0.3rem' }}>Customer Details</div>
+              <div style={{ color: 'var(--ink)' }}>{selectedOrder.customer_username}</div>
+              {selectedOrder.phone && (
+                <div style={{ color: 'var(--muted)', marginTop: '0.2rem' }}>
+                  Phone: <a href={`tel:${selectedOrder.phone}`} style={{ color: 'var(--primary)', textDecoration: 'none' }}>{selectedOrder.phone}</a>
+                </div>
+              )}
+              {selectedOrder.address && (
+                <div style={{ color: 'var(--muted)', marginTop: '0.2rem' }}>
+                  Delivery Address: {selectedOrder.address}
+                </div>
+              )}
+              {selectedOrder.instructions && (
+                <div style={{ marginTop: '0.4rem', color: 'var(--warning)', fontStyle: 'italic', fontSize: '0.8rem' }}>
+                  Note: "{selectedOrder.instructions}"
+                </div>
+              )}
+            </div>
+
+            {/* Items */}
+            <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '0.85rem' }}>
+              <div style={{ fontWeight: 700, marginBottom: '0.4rem' }}>Ordered Items</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                {selectedOrder.items?.map((it, idx) => (
+                  <div key={idx} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>
+                      <strong style={{ color: 'var(--primary)' }}>{it.quantity}x</strong> {it.menu_item_name}
+                      {it.variant_name && <span style={{ color: 'var(--muted)', fontSize: '0.78rem' }}> ({it.variant_name})</span>}
+                    </span>
+                    <span style={{ fontWeight: 600 }}>₹{it.price}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Financial Summary */}
+            <div style={{ backgroundColor: 'var(--bg)', padding: '0.85rem', borderRadius: 'var(--radius-md)', display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--muted)' }}>Subtotal</span>
+                <span>₹{selectedOrder.subtotal || selectedOrder.total}</span>
+              </div>
+              {Number(selectedOrder.discount) > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--success)' }}>
+                  <span>Coupon Discount</span>
+                  <span>-₹{selectedOrder.discount}</span>
+                </div>
+              )}
+              {Number(selectedOrder.delivery_fee) > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--muted)' }}>
+                  <span>Delivery Fee</span>
+                  <span>₹{selectedOrder.delivery_fee}</span>
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: '1rem', borderTop: '1px solid var(--border)', paddingTop: '0.4rem', marginTop: '0.2rem' }}>
+                <span>Grand Total</span>
+                <span style={{ color: 'var(--primary)' }}>₹{selectedOrder.total}</span>
+              </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: '0.2rem' }}>
+                Payment: {selectedOrder.payment_method} · Status: {selectedOrder.payment_status}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.4rem' }}>
+              <Button variant="primary" onClick={() => setActionModal(null)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

@@ -45,6 +45,13 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [activeOrdersCount, setActiveOrdersCount] = useState(0);
+  const [accepting, setAccepting] = useState(isAcceptingOrders ?? true);
+
+  useEffect(() => {
+    if (isAcceptingOrders !== undefined) {
+      setAccepting(isAcceptingOrders);
+    }
+  }, [isAcceptingOrders]);
 
   const fetchBadgeCounts = async () => {
     try {
@@ -66,6 +73,7 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
     setToggling(true);
     try {
       const res = await api.post('owner/restaurant/toggle-open/');
+      setAccepting(res.data.is_accepting_orders);
       if (onToggleOpen) onToggleOpen(res.data.is_accepting_orders);
       toast.success(
         res.data.is_accepting_orders
@@ -213,8 +221,8 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
             <div
               style={{
                 padding: '0.85rem',
-                backgroundColor: isAcceptingOrders ? 'rgba(27, 166, 114, 0.06)' : 'rgba(229, 72, 77, 0.06)',
-                border: `1px solid ${isAcceptingOrders ? 'rgba(27, 166, 114, 0.2)' : 'rgba(229, 72, 77, 0.2)'}`,
+                backgroundColor: accepting ? 'rgba(27, 166, 114, 0.06)' : 'rgba(229, 72, 77, 0.06)',
+                border: `1px solid ${accepting ? 'rgba(27, 166, 114, 0.2)' : 'rgba(229, 72, 77, 0.2)'}`,
                 borderRadius: 'var(--radius-md)',
               }}
             >
@@ -224,7 +232,7 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
                     fontSize: '0.72rem',
                     fontWeight: 800,
                     textTransform: 'uppercase',
-                    color: isAcceptingOrders ? 'var(--success)' : 'var(--danger)',
+                    color: accepting ? 'var(--success)' : 'var(--danger)',
                     display: 'flex',
                     alignItems: 'center',
                     gap: '0.35rem',
@@ -235,16 +243,16 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
                       width: 7,
                       height: 7,
                       borderRadius: '50%',
-                      backgroundColor: isAcceptingOrders ? 'var(--success)' : 'var(--danger)',
-                      boxShadow: isAcceptingOrders ? '0 0 6px var(--success)' : 'none',
+                      backgroundColor: accepting ? 'var(--success)' : 'var(--danger)',
+                      boxShadow: accepting ? '0 0 6px var(--success)' : 'none',
                     }}
                   />
-                  {isAcceptingOrders ? 'Store Accepting' : 'Orders Paused'}
+                  {accepting ? 'Store Accepting' : 'Orders Paused'}
                 </span>
                 <span style={{ fontSize: '0.68rem', color: 'var(--muted)' }}>5s sync</span>
               </div>
               <p style={{ margin: 0, fontSize: '0.73rem', color: 'var(--muted)', lineHeight: 1.35 }}>
-                {isAcceptingOrders
+                {accepting
                   ? 'Kitchen is online. Accepting customer orders.'
                   : 'Orders paused. Diners cannot order currently.'}
               </p>
@@ -257,8 +265,8 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
                   padding: '0.42rem 0.6rem',
                   borderRadius: 'var(--radius-sm)',
                   border: 'none',
-                  backgroundColor: isAcceptingOrders ? 'rgba(229, 72, 77, 0.12)' : 'var(--success)',
-                  color: isAcceptingOrders ? 'var(--danger)' : '#fff',
+                  backgroundColor: accepting ? 'rgba(229, 72, 77, 0.12)' : 'var(--success)',
+                  color: accepting ? 'var(--danger)' : '#fff',
                   fontSize: '0.75rem',
                   fontWeight: 700,
                   cursor: 'pointer',
@@ -270,7 +278,7 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
                 }}
               >
                 <Power size={13} />
-                <span>{isAcceptingOrders ? 'Pause Store' : 'Go Live Now'}</span>
+                <span>{accepting ? 'Pause Store' : 'Go Live Now'}</span>
               </button>
             </div>
 
@@ -394,9 +402,9 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
                 gap: '0.5rem',
                 padding: '0.45rem 0.9rem',
                 borderRadius: 999,
-                border: `1.5px solid ${isAcceptingOrders ? 'var(--success)' : 'var(--danger)'}`,
-                backgroundColor: isAcceptingOrders ? 'rgba(27, 166, 114, 0.1)' : 'rgba(229, 72, 77, 0.1)',
-                color: isAcceptingOrders ? 'var(--success)' : 'var(--danger)',
+                border: `1.5px solid ${accepting ? 'var(--success)' : 'var(--danger)'}`,
+                backgroundColor: accepting ? 'rgba(27, 166, 114, 0.1)' : 'rgba(229, 72, 77, 0.1)',
+                color: accepting ? 'var(--success)' : 'var(--danger)',
                 fontWeight: 700,
                 fontSize: '0.82rem',
                 cursor: 'pointer',
@@ -405,7 +413,7 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
               title="Toggle Online Store Order Reception"
             >
               <Power size={14} />
-              <span>{isAcceptingOrders ? 'ACCEPTING ORDERS' : 'STORE PAUSED'}</span>
+              <span>{accepting ? 'ACCEPTING ORDERS' : 'STORE PAUSED'}</span>
             </button>
 
             <button

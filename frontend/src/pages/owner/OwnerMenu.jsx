@@ -76,6 +76,20 @@ export default function OwnerMenu() {
     }
   };
 
+  const handleDeleteCategory = async (catId, catName, e) => {
+    e.stopPropagation();
+    if (!window.confirm(`Delete category "${catName}"? Dishes inside will become uncategorized.`)) return;
+    try {
+      await api.delete(`owner/categories/${catId}/`);
+      setCategories((prev) => prev.filter((c) => c.id !== catId));
+      if (selectedCategory === catId) setSelectedCategory(null);
+      fetchData();
+      toast.success(`Category "${catName}" deleted`);
+    } catch {
+      toast.error('Failed to delete category');
+    }
+  };
+
   const handleToggleItemStock = async (itemId) => {
     try {
       const res = await api.post(`owner/items/${itemId}/toggle/`);
@@ -112,6 +126,24 @@ export default function OwnerMenu() {
       image_url: '',
       is_bestseller: false,
       variants: [],
+      addons: [],
+    });
+    setItemDrawerOpen(true);
+  };
+
+  const openEditDrawer = (item) => {
+    setEditingItem(item);
+    setFormData({
+      name: item.name || '',
+      category_id: item.menu_category || categories[0]?.id || '',
+      description: item.description || '',
+      price: item.price || '',
+      food_type: item.food_type || (item.is_veg ? 'VEG' : 'NON_VEG'),
+      spice_level: item.spice_level || 0,
+      prep_time_min: item.prep_time_min || 15,
+      image_url: item.image_url || '',
+      is_bestseller: item.is_bestseller || false,
+      variants: item.variants ? item.variants.map((v) => ({ name: v.name, price: v.price })) : [],
       addons: [],
     });
     setItemDrawerOpen(true);
@@ -237,27 +269,55 @@ export default function OwnerMenu() {
               {categories.map((c) => {
                 const count = items.filter((it) => it.menu_category === c.id).length;
                 return (
-                  <button
+                  <div
                     key={c.id}
-                    type="button"
-                    onClick={() => setSelectedCategory(c.id)}
                     style={{
-                      textAlign: 'left',
-                      padding: '0.6rem 0.75rem',
-                      borderRadius: 'var(--radius-sm)',
-                      border: 'none',
-                      backgroundColor: selectedCategory === c.id ? 'rgba(255,107,53,0.1)' : 'transparent',
-                      color: selectedCategory === c.id ? 'var(--primary)' : 'var(--ink)',
-                      fontWeight: selectedCategory === c.id ? 700 : 500,
-                      fontSize: '0.88rem',
-                      cursor: 'pointer',
                       display: 'flex',
+                      alignItems: 'center',
                       justifyContent: 'space-between',
+                      borderRadius: 'var(--radius-sm)',
+                      backgroundColor: selectedCategory === c.id ? 'rgba(255,107,53,0.1)' : 'transparent',
                     }}
                   >
-                    <span style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>{c.name}</span>
-                    <span style={{ color: 'var(--muted)', fontSize: '0.8rem' }}>{count}</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCategory(c.id)}
+                      style={{
+                        flex: 1,
+                        textAlign: 'left',
+                        padding: '0.6rem 0.75rem',
+                        border: 'none',
+                        background: 'none',
+                        color: selectedCategory === c.id ? 'var(--primary)' : 'var(--ink)',
+                        fontWeight: selectedCategory === c.id ? 700 : 500,
+                        fontSize: '0.88rem',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <span style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>{c.name}</span>
+                      <span style={{ color: 'var(--muted)', fontSize: '0.8rem' }}>{count}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteCategory(c.id, c.name, e)}
+                      title={`Delete category ${c.name}`}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--muted)',
+                        padding: '0.4rem',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -397,7 +457,23 @@ export default function OwnerMenu() {
                       <span>{item.is_available ? 'In Stock' : 'Sold Out'}</span>
                     </button>
 
-                    <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        onClick={() => openEditDrawer(item)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: 'var(--muted)',
+                          cursor: 'pointer',
+                          padding: 4,
+                          display: 'flex',
+                          alignItems: 'center',
+                        }}
+                        title="Edit Dish"
+                      >
+                        <Edit2 size={16} />
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteItem(item.id)}
@@ -407,8 +483,10 @@ export default function OwnerMenu() {
                           color: 'var(--danger)',
                           cursor: 'pointer',
                           padding: 4,
+                          display: 'flex',
+                          alignItems: 'center',
                         }}
-                        title="Delete Item"
+                        title="Delete Dish"
                       >
                         <Trash2 size={16} />
                       </button>

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   Plus, Tag, Trash2, Calendar, Check, Copy, Percent,
-  DollarSign, TrendingUp, Users, Clock, AlertCircle, Eye, EyeOff
+  DollarSign, TrendingUp, Users, Clock, AlertCircle, Eye, EyeOff, Edit2
 } from 'lucide-react';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
@@ -18,6 +18,7 @@ export default function OwnerOffers() {
   const [coupons, setCoupons] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingCoupon, setEditingCoupon] = useState(null);
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'SCHEDULED' | 'EXPIRED' | 'PAUSED'
 
   // Form State
@@ -37,6 +38,48 @@ export default function OwnerOffers() {
     first_order_only: false,
     is_visible: true,
   });
+
+  const openCreateCoupon = () => {
+    setEditingCoupon(null);
+    setFormData({
+      title: '',
+      code: '',
+      description: '',
+      discount_type: 'PERCENT',
+      value: '20',
+      min_order: '199',
+      max_discount: '100',
+      valid_from: '',
+      valid_to: '',
+      usage_limit_total: '',
+      usage_limit_per_user: '1',
+      applicable_days: [],
+      first_order_only: false,
+      is_visible: true,
+    });
+    setModalOpen(true);
+  };
+
+  const openEditCoupon = (c) => {
+    setEditingCoupon(c);
+    setFormData({
+      title: c.title || '',
+      code: c.code || '',
+      description: c.description || '',
+      discount_type: c.discount_type || 'PERCENT',
+      value: String(c.value || ''),
+      min_order: String(c.min_order || '0'),
+      max_discount: String(c.max_discount || ''),
+      valid_from: c.valid_from ? c.valid_from.slice(0, 10) : '',
+      valid_to: c.valid_to ? c.valid_to.slice(0, 10) : '',
+      usage_limit_total: String(c.usage_limit_total || ''),
+      usage_limit_per_user: String(c.usage_limit_per_user || '1'),
+      applicable_days: c.applicable_days || [],
+      first_order_only: c.first_order_only || false,
+      is_visible: c.is_visible ?? true,
+    });
+    setModalOpen(true);
+  };
 
   const fetchCoupons = async () => {
     try {
@@ -111,8 +154,13 @@ export default function OwnerOffers() {
     };
 
     try {
-      await api.post('owner/coupons/', payload);
-      toast.success('Promotional coupon created successfully!');
+      if (editingCoupon) {
+        await api.patch(`owner/coupons/${editingCoupon.id}/`, payload);
+        toast.success('Promotional offer updated successfully!');
+      } else {
+        await api.post('owner/coupons/', payload);
+        toast.success('Promotional coupon created successfully!');
+      }
       setModalOpen(false);
       fetchCoupons();
       // Reset form
@@ -165,7 +213,7 @@ export default function OwnerOffers() {
           </p>
         </div>
 
-        <Button variant="primary" icon={<Plus size={18} />} onClick={() => setModalOpen(true)}>
+        <Button variant="primary" icon={<Plus size={18} />} onClick={openCreateCoupon}>
           Create New Coupon
         </Button>
       </div>
@@ -313,20 +361,41 @@ export default function OwnerOffers() {
                     <span>{c.is_active ? 'Pause Offer' : 'Resume Offer'}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(c.id)}
-                    style={{
-                      border: 'none',
-                      background: 'none',
-                      color: 'var(--danger)',
-                      cursor: 'pointer',
-                      padding: '0.3rem',
-                    }}
-                    title="Delete Coupon"
-                  >
-                    <Trash2 size={16} />
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <button
+                      type="button"
+                      onClick={() => openEditCoupon(c)}
+                      style={{
+                        border: 'none',
+                        background: 'none',
+                        color: 'var(--muted)',
+                        cursor: 'pointer',
+                        padding: '0.3rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                      }}
+                      title="Edit Coupon"
+                    >
+                      <Edit2 size={15} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(c.id)}
+                      style={{
+                        border: 'none',
+                        background: 'none',
+                        color: 'var(--danger)',
+                        cursor: 'pointer',
+                        padding: '0.3rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                      }}
+                      title="Delete Coupon"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
                 </div>
               </Card>
             );
@@ -334,12 +403,12 @@ export default function OwnerOffers() {
         )}
       </div>
 
-      {/* CREATE OFFER MODAL WITH LIVE PREVIEW */}
+      {/* CREATE / EDIT OFFER MODAL WITH LIVE PREVIEW */}
       {modalOpen && (
         <Modal
           isOpen={true}
           onClose={() => setModalOpen(false)}
-          title="Create Restaurant Promotional Coupon"
+          title={editingCoupon ? `Edit Coupon: ${editingCoupon.code}` : 'Create Restaurant Promotional Coupon'}
         >
           <form onSubmit={handleSaveCoupon} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
