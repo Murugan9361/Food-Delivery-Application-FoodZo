@@ -78,13 +78,17 @@ class OwnerRestaurantView(APIView):
         if not r.is_approved:
             return Response({'detail': 'Your restaurant is pending approval.'}, status=403)
 
-        data = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
+        try:
+            data = request.data.copy()
+        except Exception:
+            data = request.data.dict() if hasattr(request.data, 'dict') else dict(request.data)
 
         # Handle multipart image uploads with 2MB validation and WebP conversion
         for img_field in ['logo', 'banner']:
-            if img_field in request.FILES:
+            img_file = request.FILES.get(img_field) or (data.get(img_field) if hasattr(data.get(img_field), 'size') else None)
+            if img_file:
                 try:
-                    converted_img = process_and_convert_webp(request.FILES[img_field])
+                    converted_img = process_and_convert_webp(img_file)
                     data[img_field] = converted_img
                 except ValueError as ve:
                     return Response({img_field: [str(ve)]}, status=status.HTTP_400_BAD_REQUEST)
@@ -355,7 +359,13 @@ class OwnerOrderListView(APIView):
             qs = qs.filter(created_at__date__lte=date_to)
         if updated_after:
             try:
-                qs = qs.filter(updated_at__gt=updated_after)
+                from django.utils.dateparse import parse_datetime
+                clean_val = updated_after.replace(' ', '+')
+                parsed_dt = parse_datetime(clean_val) or parse_datetime(updated_after)
+                if parsed_dt:
+                    qs = qs.filter(updated_at__gt=parsed_dt)
+                else:
+                    qs = qs.filter(updated_at__gt=updated_after)
             except Exception:
                 pass
 
@@ -649,7 +659,10 @@ class OwnerCouponView(APIView):
 
     def post(self, request):
         r = get_owner_restaurant(request.user)
-        data = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
+        try:
+            data = request.data.copy()
+        except Exception:
+            data = request.data.dict() if hasattr(request.data, 'dict') else dict(request.data)
 
         # Normalize and validate code
         code = str(data.get('code', '')).strip().upper()
@@ -704,7 +717,10 @@ class OwnerCouponDetailView(APIView):
         if not coupon:
             return Response({'detail': 'Coupon not found.'}, status=404)
 
-        data = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
+        try:
+            data = request.data.copy()
+        except Exception:
+            data = request.data.dict() if hasattr(request.data, 'dict') else dict(request.data)
 
         if 'code' in data:
             code = str(data.get('code', '')).strip().upper()

@@ -97,9 +97,12 @@ class DeliveryStatusView(APIView):
         new_status = request.data.get('status')
 
         try:
-            order = Order.objects.select_related('restaurant').get(pk=pk, delivery_partner=request.user)
+            order = Order.objects.select_related('restaurant').get(pk=pk)
         except Order.DoesNotExist:
-            return Response({'detail': 'Order not found or not assigned to you.'}, status=status.HTTP_404_NOT_FOUND)
+            return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if order.delivery_partner != request.user:
+            return Response({'detail': 'This order is not assigned to you.'}, status=status.HTTP_403_FORBIDDEN)
 
         allowed_next = self.VALID_TRANSITIONS.get(order.status)
         if new_status != allowed_next:
@@ -247,6 +250,7 @@ class DeliveryEarningsView(APIView):
             'total': float(total_earnings),
             'tips': float(total_tips),
             'deliveries_count': total_deliveries,
+            'total_orders': total_deliveries,
             'daily_breakdown': daily_breakdown,
             'recent_payouts': recent_payouts,
         })

@@ -212,6 +212,7 @@ class RestaurantDetailSerializer(serializers.ModelSerializer):
             return [
                 {
                     'id': cat.id,
+                    'name': cat.name,
                     'category': cat.name,
                     'items': MenuItemSerializer(cat.items.filter(is_available=True), many=True).data
                 }
@@ -223,7 +224,7 @@ class RestaurantDetailSerializer(serializers.ModelSerializer):
         for item in items:
             grouped.setdefault(item.category, []).append(item)
         return [
-            {'id': idx + 1, 'category': cat, 'items': MenuItemSerializer(cat_items, many=True).data}
+            {'id': idx + 1, 'name': cat, 'category': cat, 'items': MenuItemSerializer(cat_items, many=True).data}
             for idx, (cat, cat_items) in enumerate(grouped.items())
         ]
 
@@ -355,6 +356,28 @@ class OwnerRestaurantSerializer(serializers.ModelSerializer):
             'opening_hours', 'holiday_dates'
         ]
         read_only_fields = ['id', 'slug', 'is_approved', 'avg_rating', 'rating_count', 'commission_percent', 'is_currently_open']
+
+    def validate(self, attrs):
+        # 1. Delivery radius validation (1 to 25 km)
+        radius = attrs.get('delivery_radius_km')
+        if radius is not None and (radius < 1 or radius > 25):
+            raise serializers.ValidationError({'delivery_radius_km': 'Delivery radius must be between 1 and 25 km.'})
+
+        # 2. Coordinates validation
+        lat = attrs.get('lat')
+        lng = attrs.get('lng')
+        if lat is not None and (lat < -90 or lat > 90):
+            raise serializers.ValidationError({'lat': 'Latitude must be between -90 and 90.'})
+        if lng is not None and (lng < -180 or lng > 180):
+            raise serializers.ValidationError({'lng': 'Longitude must be between -180 and 180.'})
+
+        # 3. Hours validation: close before open
+        open_time = attrs.get('opening_time') or (self.instance.opening_time if self.instance else None)
+        close_time = attrs.get('closing_time') or (self.instance.closing_time if self.instance else None)
+        if open_time and close_time and close_time <= open_time:
+            raise serializers.ValidationError({'closing_time': 'Closing time cannot be before or equal to opening time.'})
+
+        return attrs
 
 
 class OwnerMenuItemSerializer(serializers.ModelSerializer):

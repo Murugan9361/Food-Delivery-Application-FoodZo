@@ -508,6 +508,9 @@ class OrderCreateView(APIView):
         if not restaurant.is_approved:
             return Response({'detail': 'Restaurant is currently unavailable.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        if not restaurant.is_accepting_orders:
+            return Response({'detail': f'{restaurant.name} is currently not accepting orders.'}, status=status.HTTP_400_BAD_REQUEST)
+
         if not restaurant.is_currently_open:
             return Response({'detail': f'{restaurant.name} is currently closed.'}, status=status.HTTP_400_BAD_REQUEST)
 
