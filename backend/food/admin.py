@@ -1,7 +1,7 @@
 from django.contrib import admin
 from .models import (
     UserProfile, Restaurant, MenuItem, Order, OrderItem,
-    Coupon, Address, Favorite, Review, OrderEvent,
+    Coupon, CouponUsage, Address, Favorite, Review, OrderEvent,
     MenuCategory, ItemVariant, AddonGroup, Addon,
     Collection, Wallet, WalletTransaction, Notification, SupportTicket
 )
@@ -94,9 +94,17 @@ class OrderAdmin(admin.ModelAdmin):
 
 @admin.register(Coupon)
 class CouponAdmin(admin.ModelAdmin):
-    list_display = ('code', 'restaurant', 'discount_type', 'value', 'min_order', 'is_active', 'first_order_only')
+    list_display = ('code', 'title', 'restaurant', 'discount_type', 'value', 'min_order', 'is_active', 'is_visible', 'first_order_only')
     list_editable = ('is_active',)
-    list_filter = ('discount_type', 'is_active', 'first_order_only')
+    list_filter = ('discount_type', 'is_active', 'is_visible', 'first_order_only')
+    search_fields = ('code', 'title', 'restaurant__name')
+
+
+@admin.register(CouponUsage)
+class CouponUsageAdmin(admin.ModelAdmin):
+    list_display = ('coupon', 'user', 'order', 'amount', 'used_at')
+    list_filter = ('coupon', 'used_at')
+    search_fields = ('user__username', 'coupon__code')
 
 
 @admin.register(Address)

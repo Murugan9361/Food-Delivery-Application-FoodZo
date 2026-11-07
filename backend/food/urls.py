@@ -4,7 +4,7 @@ from food.views.auth_views import RegisterView, LoginView, MeView
 from food.views.customer_views import (
     BannersView, CuisinesView,
     RestaurantListView, RestaurantDetailView, SearchSuggestView,
-    CouponValidateView, CouponListView,
+    CouponValidateView, CouponListView, RestaurantOffersView,
     AddressListCreateView, AddressDetailView,
     FavoriteToggleView, FavoriteListView,
     OrderCreateView, OrderListView, OrderDetailView, OrderCancelView,
@@ -41,6 +41,7 @@ urlpatterns = [
     path('search/suggest/', SearchSuggestView.as_view(), name='search-suggest'),
     path('restaurants/', RestaurantListView.as_view(), name='restaurants'),
     path('restaurants/<int:pk>/', RestaurantDetailView.as_view(), name='restaurant-detail'),
+    path('restaurants/<int:restaurant_id>/offers/', RestaurantOffersView.as_view(), name='restaurant-offers'),
 
     # Coupons
     path('coupons/', CouponListView.as_view(), name='coupons'),

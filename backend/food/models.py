@@ -1,6 +1,7 @@
 from django.db import models
 from django.contrib.auth.models import User
 from django.utils.text import slugify
+from django.utils import timezone
 import uuid
 
 
@@ -56,6 +57,51 @@ class Restaurant(models.Model):
     prep_time_min = models.PositiveIntegerField(default=20)
     delivery_radius_km = models.DecimalField(max_digits=5, decimal_places=2, default=7)
     commission_percent = models.DecimalField(max_digits=5, decimal_places=2, default=15)
+    packaging_charge = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+    holiday_dates = models.JSONField(default=list, blank=True)
+    opening_hours = models.JSONField(default=list, blank=True)
+
+    @property
+    def is_currently_open(self):
+        if not self.is_open or not self.is_accepting_orders:
+            return False
+
+        now = timezone.localtime()
+        today_str = now.strftime('%Y-%m-%d')
+        if self.holiday_dates and isinstance(self.holiday_dates, list) and today_str in self.holiday_dates:
+            return False
+
+        if self.opening_hours and isinstance(self.opening_hours, list) and len(self.opening_hours) > 0:
+            weekday_name = now.strftime('%A')
+            day_sched = None
+            for s in self.opening_hours:
+                if isinstance(s, dict) and s.get('day', '').lower() == weekday_name.lower():
+                    day_sched = s
+                    break
+
+            if day_sched:
+                if day_sched.get('is_closed', False):
+                    return False
+                curr_time_str = now.strftime('%H:%M')
+                open_1 = day_sched.get('open')
+                close_1 = day_sched.get('close')
+                in_shift_1 = False
+                if open_1 and close_1:
+                    in_shift_1 = open_1 <= curr_time_str <= close_1
+
+                in_shift_2 = False
+                open_2 = day_sched.get('open2')
+                close_2 = day_sched.get('close2')
+                if open_2 and close_2:
+                    in_shift_2 = open_2 <= curr_time_str <= close_2
+
+                return in_shift_1 or in_shift_2
+
+        if self.opening_time and self.closing_time:
+            curr_time = now.time()
+            return self.opening_time <= curr_time <= self.closing_time
+
+        return True
 
     def save(self, *args, **kwargs):
         if not self.slug:
@@ -157,6 +203,7 @@ class Coupon(models.Model):
     ]
     restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, null=True, blank=True, related_name='coupons')
     code = models.CharField(max_length=30, unique=True)
+    title = models.CharField(max_length=150, blank=True)
     description = models.TextField(blank=True)
     discount_type = models.CharField(max_length=10, choices=DISCOUNT_TYPES)
     value = models.DecimalField(max_digits=7, decimal_places=2)
@@ -164,11 +211,26 @@ class Coupon(models.Model):
     max_discount = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
     valid_from = models.DateTimeField(null=True, blank=True)
     valid_to = models.DateTimeField(null=True, blank=True)
+    usage_limit_total = models.PositiveIntegerField(null=True, blank=True)
+    usage_limit_per_user = models.PositiveIntegerField(default=1)
+    applicable_days = models.JSONField(default=list, blank=True)
     is_active = models.BooleanField(default=True)
+    is_visible = models.BooleanField(default=True)
     first_order_only = models.BooleanField(default=False)
 
     def __str__(self):
         return self.code
+
+
+class CouponUsage(models.Model):
+    coupon = models.ForeignKey(Coupon, on_delete=models.CASCADE, related_name='usages')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='coupon_usages')
+    order = models.ForeignKey('Order', on_delete=models.CASCADE, related_name='coupon_usages')
+    amount = models.DecimalField(max_digits=7, decimal_places=2)
+    used_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user.username} used {self.coupon.code} on #{self.order_id}"
 
 
 class Address(models.Model):
@@ -295,6 +357,11 @@ class Order(models.Model):
     customer_live_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     customer_live_lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     customer_location_updated_at = models.DateTimeField(null=True, blank=True)
+    delivery_otp = models.CharField(max_length=6, blank=True)
+    is_manual_location = models.BooleanField(default=False)
+    customer_location_source = models.CharField(max_length=10, default='GPS')
+    rider_location_source = models.CharField(max_length=10, default='GPS')
+    manual_checkin_stage = models.CharField(max_length=30, blank=True)
 
     estimated_minutes = models.PositiveIntegerField(default=35)
     accepted_at = models.DateTimeField(null=True, blank=True)

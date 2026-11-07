@@ -1,6 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 import math
+import random
 
 from django.db import transaction
 from django.db.models import Q
@@ -13,7 +14,7 @@ from rest_framework.views import APIView
 
 from ..models import (
     Restaurant, MenuItem, ItemVariant, Addon, Order, OrderItem,
-    Coupon, Address, Favorite, Review, OrderEvent, Wallet,
+    Coupon, CouponUsage, Address, Favorite, Review, OrderEvent, Wallet,
     WalletTransaction, Notification, Collection, SupportTicket
 )
 from ..serializers import (
@@ -320,6 +321,29 @@ class CouponListView(APIView):
         return Response(CouponSerializer(qs, many=True).data)
 
 
+class RestaurantOffersView(APIView):
+    """GET /api/restaurants/<restaurant_id>/offers/ - returns active visible coupons for this restaurant."""
+    permission_classes = [AllowAny]
+
+    def get(self, request, restaurant_id):
+        now = timezone.now()
+        qs = Coupon.objects.filter(is_active=True, is_visible=True).filter(
+            Q(restaurant_id=restaurant_id) | Q(restaurant__isnull=True)
+        )
+        if qs.exists():
+            valid_list = []
+            for c in qs:
+                if c.valid_from and c.valid_from > now:
+                    continue
+                if c.valid_to and c.valid_to < now:
+                    continue
+                if c.usage_limit_total and c.usages.count() >= c.usage_limit_total:
+                    continue
+                valid_list.append(c)
+            return Response(CouponSerializer(valid_list, many=True).data)
+        return Response([])
+
+
 class CouponValidateView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -345,6 +369,27 @@ class CouponValidateView(APIView):
             return Response({'valid': False, 'detail': 'Coupon not yet active.'}, status=status.HTTP_400_BAD_REQUEST)
         if coupon.valid_to and coupon.valid_to < now:
             return Response({'valid': False, 'detail': 'Coupon has expired.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Check total usage limit
+        if coupon.usage_limit_total and coupon.usages.count() >= coupon.usage_limit_total:
+            return Response({'valid': False, 'detail': 'Coupon usage limit has been reached.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Check per-user usage limit
+        if coupon.usage_limit_per_user and coupon.usages.filter(user=request.user).count() >= coupon.usage_limit_per_user:
+            return Response({
+                'valid': False,
+                'detail': f'You have already redeemed this coupon {coupon.usage_limit_per_user} time(s).'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Check applicable days
+        if coupon.applicable_days and isinstance(coupon.applicable_days, list) and len(coupon.applicable_days) > 0:
+            today_name = now.strftime('%A').lower()
+            allowed = [str(d).lower() for d in coupon.applicable_days]
+            if today_name not in allowed:
+                return Response({
+                    'valid': False,
+                    'detail': f'This coupon is valid only on {", ".join(coupon.applicable_days)}.'
+                }, status=status.HTTP_400_BAD_REQUEST)
 
         if subtotal < coupon.min_order:
             return Response({
@@ -372,6 +417,7 @@ class CouponValidateView(APIView):
             'code': coupon.code,
             'discount': float(discount),
             'description': coupon.description,
+            'title': coupon.title,
         })
 
 
@@ -462,8 +508,8 @@ class OrderCreateView(APIView):
         if not restaurant.is_approved:
             return Response({'detail': 'Restaurant is currently unavailable.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        if not restaurant.is_open or not restaurant.is_accepting_orders:
-            return Response({'detail': 'Restaurant is currently not accepting orders.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not restaurant.is_currently_open:
+            return Response({'detail': f'{restaurant.name} is currently closed.'}, status=status.HTTP_400_BAD_REQUEST)
 
         # Resolve destination address & lat/lng
         dest_lat = data.get('dest_lat')
@@ -584,9 +630,13 @@ class OrderCreateView(APIView):
             platform_fee = Decimal('5.00')
             tip = Decimal(str(data.get('tip', 0)))
 
+            # Packaging Charge
+            packaging_charge = Decimal(str(restaurant.packaging_charge or 0))
+
             # Validate Coupon
             discount = Decimal('0.00')
             coupon_code = data.get('coupon_code', '').strip().upper()
+            applied_coupon = None
             if coupon_code:
                 try:
                     c = Coupon.objects.get(code=coupon_code, is_active=True)
@@ -597,10 +647,17 @@ class OrderCreateView(APIView):
                         if c.valid_from and c.valid_from > now: is_valid = False
                         if c.valid_to and c.valid_to < now: is_valid = False
                         if subtotal < c.min_order: is_valid = False
+                        if c.usage_limit_total and c.usages.count() >= c.usage_limit_total: is_valid = False
+                        if c.usage_limit_per_user and c.usages.filter(user=request.user).count() >= c.usage_limit_per_user: is_valid = False
+                        if c.applicable_days and isinstance(c.applicable_days, list) and len(c.applicable_days) > 0:
+                            today_name = now.strftime('%A').lower()
+                            allowed = [str(d).lower() for d in c.applicable_days]
+                            if today_name not in allowed: is_valid = False
                         if c.first_order_only and Order.objects.filter(user=request.user).exclude(status='CANCELLED').exists():
                             is_valid = False
 
                         if is_valid:
+                            applied_coupon = c
                             if c.discount_type == 'PERCENT':
                                 discount = round((subtotal * c.value) / Decimal('100.0'), 2)
                                 if c.max_discount and discount > c.max_discount:
@@ -614,8 +671,8 @@ class OrderCreateView(APIView):
                 except Coupon.DoesNotExist:
                     coupon_code = ''
 
-            # Total
-            total = max(Decimal('0.00'), (subtotal + delivery_fee + tax + platform_fee + tip - discount))
+            # Total (including packaging charge)
+            total = max(Decimal('0.00'), (subtotal + delivery_fee + tax + platform_fee + tip + packaging_charge - discount))
 
             # Rider payout = 60% of delivery_fee + full tip
             rider_payout = round((delivery_fee * Decimal('0.60')) + tip, 2)
@@ -627,7 +684,7 @@ class OrderCreateView(APIView):
             # Restaurant earning & commission
             comm_pct = Decimal(str(restaurant.commission_percent or 15))
             commission_amount = round((subtotal - discount) * (comm_pct / Decimal('100.0')), 2)
-            restaurant_earning = max(Decimal('0.00'), (subtotal - discount) - commission_amount)
+            restaurant_earning = max(Decimal('0.00'), (subtotal - discount) - commission_amount + packaging_charge)
 
             # Payment handling
             payment_method = data.get('payment_method', 'COD')
@@ -644,6 +701,9 @@ class OrderCreateView(APIView):
                 wallet.balance -= total
                 wallet.save(update_fields=['balance'])
                 payment_status = 'PAID'
+
+            # 4-digit Delivery OTP
+            delivery_otp = f"{random.randint(1000, 9999)}"
 
             order = Order.objects.create(
                 user=request.user,
@@ -668,7 +728,17 @@ class OrderCreateView(APIView):
                 scheduled_for=scheduled_for,
                 rider_payout=rider_payout,
                 estimated_minutes=est_mins,
+                delivery_otp=delivery_otp,
             )
+
+            # Record CouponUsage if coupon was applied
+            if applied_coupon and discount > 0:
+                CouponUsage.objects.create(
+                    coupon=applied_coupon,
+                    user=request.user,
+                    order=order,
+                    amount=discount
+                )
 
             # Record wallet debit transaction after order ID is available
             if payment_method == 'WALLET':
@@ -869,24 +939,61 @@ class CustomerLocationView(APIView):
 
     def post(self, request, pk):
         try:
+            order = Order.objects.get(pk=pk, user=request.user)
+        except Order.DoesNotExist:
+            return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if order.status not in ['PLACED', 'ACCEPTED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY']:
+            return Response({'detail': 'Order is not in an active tracking state.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
             lat = float(request.data.get('lat'))
             lng = float(request.data.get('lng'))
             validate_coordinates(lat, lng)
         except (TypeError, ValueError) as e:
             return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
-        updated = Order.objects.filter(
-            pk=pk, user=request.user, status__in=['READY', 'OUT_FOR_DELIVERY']
-        ).update(
-            customer_live_lat=lat,
-            customer_live_lng=lng,
-            customer_location_updated_at=timezone.now(),
-        )
+        source = request.data.get('source', 'GPS')
+        confirmed = request.data.get('confirmed') in [True, 'true', 'True', '1', 1]
 
-        if not updated:
-            return Response({'detail': 'Order not found or not in a shareable state.'}, status=status.HTTP_400_BAD_REQUEST)
+        if source == 'MANUAL':
+            # Check distance from initial dest_lat, dest_lng
+            dist_m = haversine(lat, lng, float(order.dest_lat), float(order.dest_lng))
+            dist_km = dist_m / 1000.0
+            if dist_km > 2.0 and not confirmed:
+                return Response({
+                    'detail': f'New manual location is {dist_km:.1f} km away from your original delivery pin. Please confirm to proceed.',
+                    'requires_confirmation': True,
+                    'distance_km': round(dist_km, 2)
+                }, status=status.HTTP_400_BAD_REQUEST)
 
-        return Response({'status': 'ok'})
+            order.is_manual_location = True
+            order.customer_location_source = 'MANUAL'
+            order.dest_lat = lat
+            order.dest_lng = lng
+        else:
+            order.customer_location_source = 'GPS'
+
+        order.customer_live_lat = lat
+        order.customer_live_lng = lng
+        order.customer_location_updated_at = timezone.now()
+
+        if not order.delivery_otp:
+            order.delivery_otp = f"{random.randint(1000, 9999)}"
+
+        order.save(update_fields=[
+            'customer_live_lat', 'customer_live_lng', 'customer_location_updated_at',
+            'is_manual_location', 'customer_location_source', 'dest_lat', 'dest_lng',
+            'delivery_otp'
+        ])
+
+        return Response({
+            'status': 'ok',
+            'source': order.customer_location_source,
+            'customer_live_lat': float(order.customer_live_lat),
+            'customer_live_lng': float(order.customer_live_lng),
+            'delivery_otp': order.delivery_otp,
+        })
 
 
 class ProfileView(APIView):

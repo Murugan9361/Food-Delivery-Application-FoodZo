@@ -24,11 +24,17 @@ export default function DeliveryDashboard() {
   const [earnings, setEarnings] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Status updates
+  // Status updates & Tracking Mode
   const [acceptingId, setAcceptingId] = useState(null);
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [celebrationOpen, setCelebrationOpen] = useState(false);
   const [completedOrderPayout, setCompletedOrderPayout] = useState(0);
+
+  // Manual Tracking & OTP Verification
+  const [trackingMode, setTrackingMode] = useState('GPS'); // 'GPS' | 'MANUAL'
+  const [otpModalOpen, setOtpModalOpen] = useState(false);
+  const [enteredOtp, setEnteredOtp] = useState('');
+  const [pendingOrderId, setPendingOrderId] = useState(null);
 
   // GPS & Live location streaming
   const { position, error: geoError } = useLiveLocation();
@@ -129,20 +135,59 @@ export default function DeliveryDashboard() {
     }
   };
 
-  const handleUpdateStatus = async (orderId, newStatus) => {
+  const handleUpdateStatus = async (orderId, newStatus, otp = '') => {
+    // If completing delivery in manual mode or if order requires OTP
+    if (newStatus === 'DELIVERED') {
+      const isManual =
+        trackingMode === 'MANUAL' ||
+        activeOrder?.is_manual_location ||
+        activeOrder?.customer_location_source === 'MANUAL';
+
+      if (isManual && !otp) {
+        setPendingOrderId(orderId);
+        setOtpModalOpen(true);
+        return;
+      }
+    }
+
     setStatusUpdating(true);
     try {
-      const res = await api.post(`delivery/orders/${orderId}/status/`, { status: newStatus });
+      const payload = { status: newStatus };
+      if (otp) payload.delivery_otp = otp;
+      const res = await api.post(`delivery/orders/${orderId}/status/`, payload);
       toast.success(newStatus === 'OUT_FOR_DELIVERY' ? 'Order picked up! Deliver to customer.' : 'Delivery completed! 🎉');
       if (newStatus === 'DELIVERED') {
         setCompletedOrderPayout(res.data.rider_payout || 45);
         setCelebrationOpen(true);
+        setOtpModalOpen(false);
+        setEnteredOtp('');
       }
       await fetchAll();
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Could not update status');
+      if (newStatus === 'DELIVERED' && !otp) {
+        setPendingOrderId(orderId);
+        setOtpModalOpen(true);
+      }
     } finally {
       setStatusUpdating(false);
+    }
+  };
+
+  const handleManualCheckIn = async (stage) => {
+    if (!activeOrder) return;
+    try {
+      const coords = position || { lat: activeOrder.restaurant_lat, lng: activeOrder.restaurant_lng };
+      await api.post(`delivery/orders/${activeOrder.id}/location/`, {
+        lat: coords.lat,
+        lng: coords.lng,
+        source: 'MANUAL',
+        manual_stage: stage,
+      });
+      toast.success(`Check-in recorded: ${stage.replace('_', ' ')}`);
+      await fetchMyOrders();
+    } catch {
+      toast.error('Failed to record manual check-in');
     }
   };
 
@@ -294,6 +339,74 @@ export default function DeliveryDashboard() {
                     }}
                   >
                     📝 Customer Note: "{activeOrder.instructions}"
+                  </div>
+                )}
+
+                {/* Tracking Mode Switch */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem', backgroundColor: 'var(--bg)', padding: '0.5rem 0.75rem', borderRadius: 'var(--radius-md)' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                    Tracking Mode: <span style={{ color: trackingMode === 'GPS' ? 'var(--success)' : 'var(--primary)' }}>{trackingMode === 'GPS' ? 'Auto GPS Streaming' : 'Manual Stage Check-ins'}</span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    <button
+                      type="button"
+                      onClick={() => setTrackingMode('GPS')}
+                      style={{
+                        padding: '3px 8px',
+                        borderRadius: 999,
+                        border: 'none',
+                        fontSize: '0.75rem',
+                        fontWeight: 700,
+                        backgroundColor: trackingMode === 'GPS' ? 'var(--success)' : 'transparent',
+                        color: trackingMode === 'GPS' ? '#fff' : 'var(--muted)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      GPS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTrackingMode('MANUAL')}
+                      style={{
+                        padding: '3px 8px',
+                        borderRadius: 999,
+                        border: 'none',
+                        fontSize: '0.75rem',
+                        fontWeight: 700,
+                        backgroundColor: trackingMode === 'MANUAL' ? 'var(--primary)' : 'transparent',
+                        color: trackingMode === 'MANUAL' ? '#fff' : 'var(--muted)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Manual
+                    </button>
+                  </div>
+                </div>
+
+                {/* Manual Stage Check-in Buttons */}
+                {trackingMode === 'MANUAL' && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: '1rem' }}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleManualCheckIn('REACHED_RESTAURANT')}
+                    >
+                      📍 Reached Kitchen
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleManualCheckIn('PICKED_UP')}
+                    >
+                      📦 Picked Up Food
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleManualCheckIn('NEAR_CUSTOMER')}
+                    >
+                      🔔 Near Customer
+                    </Button>
                   </div>
                 )}
 
@@ -661,6 +774,57 @@ export default function DeliveryDashboard() {
           </Button>
         </div>
       </Modal>
+
+      {/* 4-digit Delivery OTP Input Modal */}
+      {otpModalOpen && pendingOrderId && (
+        <Modal
+          isOpen={true}
+          onClose={() => setOtpModalOpen(false)}
+          title="Verify Delivery Handover OTP"
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', textAlign: 'center' }}>
+            <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--muted)' }}>
+              Ask the customer for the 4-digit verification code shown on their tracking screen:
+            </p>
+
+            <input
+              type="text"
+              maxLength={4}
+              placeholder="• • • •"
+              value={enteredOtp}
+              onChange={(e) => setEnteredOtp(e.target.value.replace(/\D/g, ''))}
+              style={{
+                width: '180px',
+                margin: '0 auto',
+                fontSize: '2rem',
+                textAlign: 'center',
+                letterSpacing: '12px',
+                padding: '0.5rem 1rem',
+                borderRadius: 'var(--radius-md)',
+                border: '2px solid var(--primary)',
+                fontFamily: 'monospace',
+                fontWeight: 800,
+                color: 'var(--ink)',
+              }}
+              autoFocus
+            />
+
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginTop: '0.5rem' }}>
+              <Button variant="ghost" onClick={() => setOtpModalOpen(false)} disabled={statusUpdating}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                loading={statusUpdating}
+                disabled={enteredOtp.length < 4}
+                onClick={() => handleUpdateStatus(pendingOrderId, 'DELIVERED', enteredOtp)}
+              >
+                Verify & Complete Delivery
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

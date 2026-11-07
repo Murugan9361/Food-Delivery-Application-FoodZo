@@ -30,10 +30,18 @@ export default function Cart() {
   // Delivery instructions
   const [instructions, setInstructions] = useState(cart.instructions || '');
 
-  // Fetch available coupons
+  // Fetch available coupons (store offers prioritized)
   useEffect(() => {
-    api.get('coupons/').then((res) => setCouponsList(res.data)).catch(() => {});
-  }, []);
+    if (cart.restaurantId) {
+      api.get(`restaurants/${cart.restaurantId}/offers/`)
+        .then((res) => setCouponsList(res.data))
+        .catch(() => {
+          api.get('coupons/').then((res) => setCouponsList(res.data)).catch(() => {});
+        });
+    } else {
+      api.get('coupons/').then((res) => setCouponsList(res.data)).catch(() => {});
+    }
+  }, [cart.restaurantId]);
 
   const handleApplyCoupon = async (codeToApply) => {
     const code = (codeToApply || couponCode).trim().toUpperCase();
@@ -46,19 +54,20 @@ export default function Cart() {
       const res = await api.post('coupons/validate/', {
         code,
         subtotal: total,
+        restaurant_id: cart.restaurantId,
       });
       if (res.data.valid) {
         setAppliedCoupon({
           code: res.data.code,
           discount: res.data.discount,
-          message: res.data.message,
+          description: res.data.description,
         });
         setCouponCode(res.data.code);
-        toast.success(res.data.message);
+        toast.success(`Coupon ${res.data.code} applied! Saved ₹${res.data.discount}`);
         setOffersModalOpen(false);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Invalid coupon code');
+      toast.error(err.response?.data?.detail || err.response?.data?.message || 'Invalid coupon code');
     } finally {
       setCouponLoading(false);
     }

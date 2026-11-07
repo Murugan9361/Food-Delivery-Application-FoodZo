@@ -4,9 +4,14 @@ Never trust restaurant_id from client for owner operations.
 """
 import csv
 import io
+import json
+import random
 from datetime import timedelta
 from decimal import Decimal
+from PIL import Image
 
+from django.contrib.auth.models import User
+from django.core.files.uploadedfile import InMemoryUploadedFile
 from django.db.models import Sum, Count, Avg, Q
 from django.utils import timezone
 from rest_framework import status
@@ -16,7 +21,8 @@ from rest_framework.views import APIView
 
 from ..models import (
     Restaurant, MenuCategory, MenuItem, ItemVariant, AddonGroup, Addon,
-    Order, OrderEvent, OrderItem, Review, Coupon, Notification
+    Order, OrderEvent, OrderItem, Review, Coupon, Notification, Wallet,
+    WalletTransaction, CouponUsage
 )
 from ..permissions import IsApprovedRestaurantOwner, IsRestaurantOwner
 from ..serializers import (
@@ -31,6 +37,25 @@ def get_owner_restaurant(user):
         return Restaurant.objects.get(owner=user)
     except Restaurant.DoesNotExist:
         return None
+
+
+def process_and_convert_webp(image_file, max_size=(1200, 1200)):
+    """Validates image size (<= 2MB), resizes and converts to WebP format."""
+    if image_file.size > 2 * 1024 * 1024:
+        raise ValueError('Image file size exceeds 2 MB limit.')
+    img = Image.open(image_file)
+    if img.mode in ('RGBA', 'LA') or (img.mode == 'P' and 'transparency' in img.info):
+        img = img.convert('RGBA')
+    else:
+        img = img.convert('RGB')
+    img.thumbnail(max_size, Image.Resampling.LANCZOS)
+    output = io.BytesIO()
+    img.save(output, format='WEBP', quality=85)
+    output.seek(0)
+    base_name = image_file.name.rsplit('.', 1)[0]
+    return InMemoryUploadedFile(
+        output, 'ImageField', f"{base_name}.webp", 'image/webp', output.getbuffer().nbytes, None
+    )
 
 
 # ------------------------------------------------------------------
@@ -52,8 +77,29 @@ class OwnerRestaurantView(APIView):
             return Response({'detail': 'No restaurant found.'}, status=404)
         if not r.is_approved:
             return Response({'detail': 'Your restaurant is pending approval.'}, status=403)
-        serializer = OwnerRestaurantSerializer(r, data=request.data, partial=True,
-                                               context={'request': request})
+
+        data = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
+
+        # Handle multipart image uploads with 2MB validation and WebP conversion
+        for img_field in ['logo', 'banner']:
+            if img_field in request.FILES:
+                try:
+                    converted_img = process_and_convert_webp(request.FILES[img_field])
+                    data[img_field] = converted_img
+                except ValueError as ve:
+                    return Response({img_field: [str(ve)]}, status=status.HTTP_400_BAD_REQUEST)
+                except Exception as ex:
+                    return Response({img_field: ['Invalid image format.']}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Handle JSON strings from form multipart data for opening_hours and holiday_dates
+        for json_field in ['opening_hours', 'holiday_dates']:
+            if json_field in data and isinstance(data[json_field], str):
+                try:
+                    data[json_field] = json.loads(data[json_field])
+                except Exception:
+                    pass
+
+        serializer = OwnerRestaurantSerializer(r, data=data, partial=True, context={'request': request})
         if serializer.is_valid():
             serializer.save()
             return Response(serializer.data)
@@ -264,8 +310,35 @@ class OwnerOrderListView(APIView):
 
     def get(self, request):
         r = get_owner_restaurant(request.user)
+
+        # Lazy check: auto-cancel stale PLACED orders older than 5 minutes
+        five_mins_ago = timezone.now() - timedelta(minutes=5)
+        stale_orders = Order.objects.filter(restaurant=r, status='PLACED', created_at__lt=five_mins_ago)
+        for stale in stale_orders:
+            stale.status = 'CANCELLED'
+            stale.rejection_reason = 'Auto-cancelled: Restaurant did not accept within 5 minutes.'
+            if stale.payment_method == 'WALLET' or stale.payment_status == 'PAID':
+                w, _ = Wallet.objects.get_or_create(user=stale.user)
+                w.balance += stale.total
+                w.save(update_fields=['balance'])
+                WalletTransaction.objects.create(
+                    wallet=w,
+                    amount=stale.total,
+                    type='CREDIT',
+                    description=f'Refund for auto-cancelled Order #{stale.id}'
+                )
+                stale.payment_status = 'REFUNDED'
+            stale.save(update_fields=['status', 'rejection_reason', 'payment_status', 'updated_at'])
+            OrderEvent.objects.create(order=stale, status='CANCELLED')
+            Notification.objects.create(
+                user=stale.user,
+                title='Order Auto-Cancelled',
+                body=f'Order #{stale.id} was auto-cancelled because the restaurant was unable to accept it in time. Full refund processed.',
+                order=stale,
+            )
+
         qs = Order.objects.filter(restaurant=r).select_related(
-            'user', 'delivery_partner'
+            'user', 'delivery_partner', 'delivery_partner__profile'
         ).prefetch_related('items__menu_item').order_by('-created_at')
 
         # Filters
@@ -281,19 +354,24 @@ class OwnerOrderListView(APIView):
         if date_to:
             qs = qs.filter(created_at__date__lte=date_to)
         if updated_after:
-            qs = qs.filter(updated_at__gt=updated_after)
+            try:
+                qs = qs.filter(updated_at__gt=updated_after)
+            except Exception:
+                pass
 
-        # For live board: only return recent non-terminal orders if no filter
+        # For live board: if no filter, return active + recent 24h orders
         if not status_filter and not updated_after and not date_from:
-            qs = qs.filter(
-                status__in=['PLACED', 'ACCEPTED', 'PREPARING', 'READY']
-            ) | Order.objects.filter(
+            active_qs = Order.objects.filter(
+                restaurant=r,
+                status__in=['PLACED', 'ACCEPTED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY']
+            ).select_related('user', 'delivery_partner', 'delivery_partner__profile').prefetch_related('items__menu_item')
+            recent_qs = Order.objects.filter(
                 restaurant=r,
                 created_at__gte=timezone.now() - timedelta(hours=24)
-            ).select_related('user', 'delivery_partner').prefetch_related('items__menu_item').order_by('-created_at')
-            qs = qs.distinct()
+            ).select_related('user', 'delivery_partner', 'delivery_partner__profile').prefetch_related('items__menu_item')
+            qs = (active_qs | recent_qs).distinct().order_by('-created_at')
 
-        return Response(OwnerOrderSerializer(qs[:100], many=True).data)
+        return Response(OwnerOrderSerializer(qs[:120], many=True).data)
 
 
 class OwnerOrderAcceptView(APIView):
@@ -302,23 +380,56 @@ class OwnerOrderAcceptView(APIView):
     def post(self, request, pk):
         r = get_owner_restaurant(request.user)
         try:
-            order = Order.objects.get(pk=pk, restaurant=r, status='PLACED')
+            order = Order.objects.get(pk=pk, restaurant=r)
         except Order.DoesNotExist:
-            return Response({'detail': 'Order not found or not in PLACED status.'}, status=404)
-        prep_time = request.data.get('prep_time_min', r.prep_time_min or 20)
+            return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        # Enforce server-side transition rule
+        if order.status != 'PLACED':
+            return Response(
+                {'detail': f'Conflict: Order #{order.id} is already in {order.status} state. Cannot accept.'},
+                status=status.HTTP_409_CONFLICT
+            )
+
+        prep_time = int(request.data.get('prep_time_min') or r.prep_time_min or 20)
+        if not order.delivery_otp:
+            order.delivery_otp = f"{random.randint(1000, 9999)}"
+
         order.status = 'ACCEPTED'
         order.accepted_at = timezone.now()
         order.prep_time_min = prep_time
-        order.save(update_fields=['status', 'accepted_at', 'prep_time_min'])
+        order.save(update_fields=['status', 'accepted_at', 'prep_time_min', 'delivery_otp', 'updated_at'])
         OrderEvent.objects.create(order=order, status='ACCEPTED')
-        # Notify customer
+
+        # Customer notification
         Notification.objects.create(
             user=order.user,
             title='Order Accepted! 🎉',
-            body=f'Your order #{order.id} has been accepted. Estimated prep time: {prep_time} mins.',
+            body=f'Your order #{order.id} has been accepted by {r.name}. Estimated prep time: {prep_time} mins.',
             order=order,
         )
-        return Response({'status': 'ACCEPTED', 'prep_time_min': prep_time})
+        # Owner confirmation notification
+        Notification.objects.create(
+            user=request.user,
+            title=f'Order #{order.id} Accepted',
+            body=f'Prep started ({prep_time} min).',
+            order=order
+        )
+        # Notify available riders
+        riders = User.objects.filter(profile__role='DELIVERY', profile__is_online=True)[:5]
+        for rider in riders:
+            Notification.objects.create(
+                user=rider,
+                title='New Order Nearby!',
+                body=f'Order #{order.id} accepted at {r.name}. Ready for delivery soon.',
+                order=order
+            )
+
+        return Response({
+            'status': 'ACCEPTED',
+            'prep_time_min': prep_time,
+            'delivery_otp': order.delivery_otp,
+        })
 
 
 class OwnerOrderRejectView(APIView):
@@ -327,22 +438,45 @@ class OwnerOrderRejectView(APIView):
     def post(self, request, pk):
         r = get_owner_restaurant(request.user)
         try:
-            order = Order.objects.get(pk=pk, restaurant=r, status='PLACED')
+            order = Order.objects.get(pk=pk, restaurant=r)
         except Order.DoesNotExist:
-            return Response({'detail': 'Order not found.'}, status=404)
-        reason = request.data.get('reason', 'Restaurant is busy.')
+            return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if order.status != 'PLACED':
+            return Response(
+                {'detail': f'Conflict: Order #{order.id} is already in {order.status} state. Cannot reject.'},
+                status=status.HTTP_409_CONFLICT
+            )
+
+        reason = request.data.get('reason', '').strip() or 'Restaurant is currently busy and unable to accept this order.'
         order.status = 'REJECTED'
         order.rejection_reason = reason
-        order.save(update_fields=['status', 'rejection_reason'])
+
+        # Process refund for customer if paid
+        if order.payment_method == 'WALLET' or order.payment_status == 'PAID':
+            w, _ = Wallet.objects.get_or_create(user=order.user)
+            w.balance += order.total
+            w.save(update_fields=['balance'])
+            WalletTransaction.objects.create(
+                wallet=w,
+                amount=order.total,
+                type='CREDIT',
+                description=f'Refund for rejected Order #{order.id}: {reason}'
+            )
+            order.payment_status = 'REFUNDED'
+        else:
+            order.payment_status = 'REFUNDED'
+
+        order.save(update_fields=['status', 'rejection_reason', 'payment_status', 'updated_at'])
         OrderEvent.objects.create(order=order, status='REJECTED')
-        # Notify customer
+
         Notification.objects.create(
             user=order.user,
             title='Order Rejected 😔',
-            body=f'Your order #{order.id} was rejected. Reason: {reason}',
+            body=f'Your order #{order.id} was rejected by {r.name}. Reason: {reason}. Full refund processed.',
             order=order,
         )
-        return Response({'status': 'REJECTED'})
+        return Response({'status': 'REJECTED', 'payment_status': order.payment_status})
 
 
 class OwnerOrderPreparingView(APIView):
@@ -351,12 +485,26 @@ class OwnerOrderPreparingView(APIView):
     def post(self, request, pk):
         r = get_owner_restaurant(request.user)
         try:
-            order = Order.objects.get(pk=pk, restaurant=r, status='ACCEPTED')
+            order = Order.objects.get(pk=pk, restaurant=r)
         except Order.DoesNotExist:
-            return Response({'detail': 'Order not in ACCEPTED status.'}, status=404)
+            return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if order.status != 'ACCEPTED':
+            return Response(
+                {'detail': f'Conflict: Order #{order.id} is in {order.status} state, must be ACCEPTED to start preparing.'},
+                status=status.HTTP_409_CONFLICT
+            )
+
         order.status = 'PREPARING'
-        order.save(update_fields=['status'])
+        order.save(update_fields=['status', 'updated_at'])
         OrderEvent.objects.create(order=order, status='PREPARING')
+
+        Notification.objects.create(
+            user=order.user,
+            title='Meal is being prepared! 🍳',
+            body=f'{r.name} is preparing your food.',
+            order=order,
+        )
         return Response({'status': 'PREPARING'})
 
 
@@ -366,19 +514,40 @@ class OwnerOrderReadyView(APIView):
     def post(self, request, pk):
         r = get_owner_restaurant(request.user)
         try:
-            order = Order.objects.get(pk=pk, restaurant=r, status='PREPARING')
+            order = Order.objects.get(pk=pk, restaurant=r)
         except Order.DoesNotExist:
-            return Response({'detail': 'Order not in PREPARING status.'}, status=404)
+            return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if order.status != 'PREPARING':
+            return Response(
+                {'detail': f'Conflict: Order #{order.id} is in {order.status} state, must be PREPARING to mark ready.'},
+                status=status.HTTP_409_CONFLICT
+            )
+
+        if not order.delivery_otp:
+            order.delivery_otp = f"{random.randint(1000, 9999)}"
+
         order.status = 'READY'
-        order.save(update_fields=['status'])
+        order.save(update_fields=['status', 'delivery_otp', 'updated_at'])
         OrderEvent.objects.create(order=order, status='READY')
+
         Notification.objects.create(
             user=order.user,
-            title='Food Ready! 🍽️',
-            body=f'Your order #{order.id} is ready and waiting for a rider.',
+            title='Order Ready for Pickup! 🍽️',
+            body=f'Your order #{order.id} is packed and ready for delivery partner pickup.',
             order=order,
         )
-        return Response({'status': 'READY'})
+        # Notify riders
+        riders = User.objects.filter(profile__role='DELIVERY', profile__is_online=True)[:5]
+        for rider in riders:
+            Notification.objects.create(
+                user=rider,
+                title='Pickup Ready!',
+                body=f'Order #{order.id} at {r.name} is ready for pickup!',
+                order=order
+            )
+
+        return Response({'status': 'READY', 'delivery_otp': order.delivery_otp})
 
 
 class OwnerOrderExportView(APIView):
@@ -475,12 +644,39 @@ class OwnerCouponView(APIView):
 
     def get(self, request):
         r = get_owner_restaurant(request.user)
-        coupons = Coupon.objects.filter(restaurant=r).order_by('-id')
+        coupons = Coupon.objects.filter(restaurant=r).prefetch_related('usages').order_by('-id')
         return Response(OwnerCouponSerializer(coupons, many=True).data)
 
     def post(self, request):
         r = get_owner_restaurant(request.user)
-        s = OwnerCouponSerializer(data=request.data)
+        data = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
+
+        # Normalize and validate code
+        code = str(data.get('code', '')).strip().upper()
+        if not code:
+            return Response({'code': ['Coupon code is required.']}, status=400)
+        if Coupon.objects.filter(code=code).exists():
+            return Response({'code': ['A coupon with this code already exists.']}, status=400)
+        data['code'] = code
+
+        # Validate discount value
+        dtype = data.get('discount_type', 'PERCENT')
+        try:
+            val = Decimal(str(data.get('value', 0)))
+            if dtype == 'PERCENT' and not (1 <= val <= 100):
+                return Response({'value': ['Percentage discount must be between 1 and 100.']}, status=400)
+            elif dtype == 'FLAT' and val <= 0:
+                return Response({'value': ['Flat discount must be greater than 0.']}, status=400)
+        except Exception:
+            return Response({'value': ['Invalid discount value.']}, status=400)
+
+        # Validate dates
+        valid_from = data.get('valid_from')
+        valid_to = data.get('valid_to')
+        if valid_from and valid_to and valid_to < valid_from:
+            return Response({'valid_to': ['End date cannot be earlier than start date.']}, status=400)
+
+        s = OwnerCouponSerializer(data=data)
         if s.is_valid():
             s.save(restaurant=r)
             return Response(s.data, status=201)
@@ -493,15 +689,43 @@ class OwnerCouponDetailView(APIView):
     def _get(self, request, pk):
         r = get_owner_restaurant(request.user)
         try:
-            return Coupon.objects.get(pk=pk, restaurant=r)
+            return Coupon.objects.prefetch_related('usages').get(pk=pk, restaurant=r)
         except Coupon.DoesNotExist:
             return None
+
+    def get(self, request, pk):
+        coupon = self._get(request, pk)
+        if not coupon:
+            return Response({'detail': 'Coupon not found.'}, status=404)
+        return Response(OwnerCouponSerializer(coupon).data)
 
     def patch(self, request, pk):
         coupon = self._get(request, pk)
         if not coupon:
-            return Response(status=404)
-        s = OwnerCouponSerializer(coupon, data=request.data, partial=True)
+            return Response({'detail': 'Coupon not found.'}, status=404)
+
+        data = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
+
+        if 'code' in data:
+            code = str(data.get('code', '')).strip().upper()
+            if not code:
+                return Response({'code': ['Coupon code cannot be empty.']}, status=400)
+            if Coupon.objects.filter(code=code).exclude(pk=coupon.pk).exists():
+                return Response({'code': ['A coupon with this code already exists.']}, status=400)
+            data['code'] = code
+
+        if 'value' in data or 'discount_type' in data:
+            dtype = data.get('discount_type', coupon.discount_type)
+            try:
+                val = Decimal(str(data.get('value', coupon.value)))
+                if dtype == 'PERCENT' and not (1 <= val <= 100):
+                    return Response({'value': ['Percentage discount must be between 1 and 100.']}, status=400)
+                elif dtype == 'FLAT' and val <= 0:
+                    return Response({'value': ['Flat discount must be greater than 0.']}, status=400)
+            except Exception:
+                return Response({'value': ['Invalid discount value.']}, status=400)
+
+        s = OwnerCouponSerializer(coupon, data=data, partial=True)
         if s.is_valid():
             s.save()
             return Response(s.data)
@@ -510,7 +734,7 @@ class OwnerCouponDetailView(APIView):
     def delete(self, request, pk):
         coupon = self._get(request, pk)
         if not coupon:
-            return Response(status=404)
+            return Response({'detail': 'Coupon not found.'}, status=404)
         coupon.delete()
         return Response(status=204)
 

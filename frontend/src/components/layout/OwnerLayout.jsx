@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, UtensilsCrossed, ShoppingBag, Tag,
   Star, BarChart2, Settings, DollarSign, LogOut,
-  Menu, X, Power, Store
+  Menu, X, Power, Store, Headphones, CheckCircle2, AlertCircle
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -14,7 +14,7 @@ import toast from 'react-hot-toast';
 const navItems = [
   { to: '/owner', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/owner/menu', label: 'Menu Catalog', icon: UtensilsCrossed },
-  { to: '/owner/orders', label: 'Live Orders', icon: ShoppingBag },
+  { to: '/owner/orders', label: 'Live Orders', icon: ShoppingBag, badgeKey: 'orders' },
   { to: '/owner/offers', label: 'Coupons & Offers', icon: Tag },
   { to: '/owner/reviews', label: 'Customer Reviews', icon: Star },
   { to: '/owner/analytics', label: 'Analytics', icon: BarChart2 },
@@ -26,8 +26,26 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
+  const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toggling, setToggling] = useState(false);
+  const [activeOrdersCount, setActiveOrdersCount] = useState(0);
+
+  const fetchBadgeCounts = async () => {
+    try {
+      const res = await api.get('owner/orders/');
+      const active = res.data.filter((o) =>
+        ['PLACED', 'ACCEPTED', 'PREPARING', 'READY'].includes(o.status)
+      ).length;
+      setActiveOrdersCount(active);
+    } catch {}
+  };
+
+  useEffect(() => {
+    fetchBadgeCounts();
+    const interval = setInterval(fetchBadgeCounts, 10000);
+    return () => clearInterval(interval);
+  }, []);
 
   const handleToggle = async () => {
     setToggling(true);
@@ -69,7 +87,8 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
         }}
         className="hide-mobile"
       >
-        <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+        {/* Brand Header */}
+        <div style={{ padding: '1.25rem 1.25rem', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <div
             style={{
               width: 38,
@@ -80,13 +99,14 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
               alignItems: 'center',
               justifyContent: 'center',
               color: '#fff',
+              flexShrink: 0,
             }}
           >
             <Store size={22} />
           </div>
-          <div>
-            <div style={{ fontWeight: 800, fontSize: '1.1rem', letterSpacing: '-0.5px' }}>
-              {APP_NAME} <span style={{ color: 'var(--primary)', fontSize: '0.75rem', fontWeight: 700 }}>PARTNER</span>
+          <div style={{ overflow: 'hidden' }}>
+            <div style={{ fontWeight: 800, fontSize: '1.05rem', letterSpacing: '-0.5px', lineHeight: 1.2 }}>
+              {APP_NAME} <span style={{ color: 'var(--primary)', fontSize: '0.72rem', fontWeight: 800 }}>PARTNER</span>
             </div>
             <div style={{ fontSize: '0.75rem', color: 'var(--muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 160 }}>
               {restaurantName || 'Restaurant Hub'}
@@ -94,56 +114,174 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
           </div>
         </div>
 
-        <nav style={{ padding: '1rem 0.75rem', flex: 1, display: 'flex', flexDirection: 'column', gap: '0.25rem', overflowY: 'auto' }}>
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                style={({ isActive }) => ({
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.75rem',
-                  padding: '0.7rem 1rem',
-                  borderRadius: 'var(--radius-md)',
-                  textDecoration: 'none',
-                  fontSize: '0.9rem',
-                  fontWeight: isActive ? 600 : 500,
-                  color: isActive ? 'var(--primary)' : 'var(--ink)',
-                  backgroundColor: isActive ? 'rgba(255, 107, 53, 0.08)' : 'transparent',
-                  transition: 'all 0.15s ease',
-                })}
-              >
-                <Icon size={18} />
-                <span>{item.label}</span>
-              </NavLink>
-            );
-          })}
-        </nav>
+        {/* Scrollable Nav Area */}
+        <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', padding: '0.75rem 0.75rem' }}>
+          <nav style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  style={({ isActive }) => ({
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '0.65rem 0.85rem',
+                    borderRadius: 'var(--radius-md)',
+                    textDecoration: 'none',
+                    fontSize: '0.88rem',
+                    fontWeight: isActive ? 700 : 500,
+                    color: isActive ? 'var(--primary)' : 'var(--ink)',
+                    backgroundColor: isActive ? 'rgba(255, 107, 53, 0.08)' : 'transparent',
+                    transition: 'all 0.15s ease',
+                  })}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+                    <Icon size={18} />
+                    <span>{item.label}</span>
+                  </div>
+                  {item.badgeKey === 'orders' && activeOrdersCount > 0 && (
+                    <span
+                      style={{
+                        backgroundColor: 'var(--primary)',
+                        color: '#fff',
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        padding: '0.1rem 0.45rem',
+                        borderRadius: 999,
+                      }}
+                    >
+                      {activeOrdersCount}
+                    </span>
+                  )}
+                </NavLink>
+              );
+            })}
+          </nav>
 
-        <div style={{ padding: '1rem', borderTop: '1px solid var(--border)' }}>
-          <button
-            onClick={handleLogout}
+          {/* Store Quick Status Widget */}
+          <div
             style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.75rem',
-              padding: '0.65rem 1rem',
+              marginTop: '1.25rem',
+              padding: '0.85rem',
+              backgroundColor: isAcceptingOrders ? 'rgba(27, 166, 114, 0.06)' : 'rgba(229, 72, 77, 0.06)',
+              border: `1px solid ${isAcceptingOrders ? 'rgba(27, 166, 114, 0.2)' : 'rgba(229, 72, 77, 0.2)'}`,
               borderRadius: 'var(--radius-md)',
-              border: 'none',
-              background: 'none',
-              color: 'var(--danger)',
-              fontSize: '0.88rem',
-              fontWeight: 600,
-              cursor: 'pointer',
             }}
           >
-            <LogOut size={18} />
-            <span>Sign Out</span>
-          </button>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', color: isAcceptingOrders ? 'var(--success)' : 'var(--danger)' }}>
+                {isAcceptingOrders ? 'Store Active' : 'Store Offline'}
+              </span>
+              <div
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  backgroundColor: isAcceptingOrders ? 'var(--success)' : 'var(--danger)',
+                  boxShadow: isAcceptingOrders ? '0 0 6px var(--success)' : 'none',
+                }}
+              />
+            </div>
+            <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--muted)', lineHeight: 1.3 }}>
+              {isAcceptingOrders
+                ? 'Your kitchen is open and accepting customer orders.'
+                : 'Ordering paused. Diners cannot order right now.'}
+            </p>
+            <button
+              onClick={handleToggle}
+              disabled={toggling}
+              style={{
+                marginTop: '0.5rem',
+                width: '100%',
+                padding: '0.4rem 0.6rem',
+                borderRadius: 'var(--radius-sm)',
+                border: 'none',
+                backgroundColor: isAcceptingOrders ? 'rgba(229, 72, 77, 0.12)' : 'var(--success)',
+                color: isAcceptingOrders ? 'var(--danger)' : '#fff',
+                fontSize: '0.75rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.35rem',
+              }}
+            >
+              <Power size={13} />
+              <span>{isAcceptingOrders ? 'Pause Orders' : 'Go Live Now'}</span>
+            </button>
+          </div>
+
+          {/* Partner Help Card */}
+          <div
+            style={{
+              marginTop: '0.75rem',
+              padding: '0.75rem',
+              backgroundColor: 'var(--bg)',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem', fontWeight: 700, color: 'var(--ink)' }}>
+              <Headphones size={14} color="var(--primary)" />
+              <span>Partner Support</span>
+            </div>
+            <p style={{ margin: '0.25rem 0 0', fontSize: '0.72rem', color: 'var(--muted)', lineHeight: 1.3 }}>
+              Need urgent help? Reach out to 24/7 FoodZo merchant desk.
+            </p>
+          </div>
+        </div>
+
+        {/* User Profile & Sign Out Footer */}
+        <div style={{ padding: '0.85rem 1rem', borderTop: '1px solid var(--border)', backgroundColor: 'var(--surface)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', overflow: 'hidden' }}>
+              <div
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: '50%',
+                  backgroundColor: 'var(--primary)',
+                  color: '#fff',
+                  fontWeight: 700,
+                  fontSize: '0.85rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                {user?.username?.charAt(0).toUpperCase() || 'P'}
+              </div>
+              <div style={{ overflow: 'hidden' }}>
+                <div style={{ fontSize: '0.82rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {user?.username || 'Partner'}
+                </div>
+                <div style={{ fontSize: '0.7rem', color: 'var(--muted)' }}>Merchant Partner</div>
+              </div>
+            </div>
+
+            <button
+              onClick={handleLogout}
+              title="Sign Out"
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: '0.4rem',
+                borderRadius: 'var(--radius-sm)',
+                color: 'var(--danger)',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <LogOut size={17} />
+            </button>
+          </div>
         </div>
       </aside>
 

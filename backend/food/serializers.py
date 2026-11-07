@@ -97,15 +97,26 @@ class RestaurantListSerializer(serializers.ModelSerializer):
     delivery_eta_minutes = serializers.SerializerMethodField()
     is_serviceable = serializers.SerializerMethodField()
 
+    offer_text = serializers.SerializerMethodField()
+    is_currently_open = serializers.BooleanField(read_only=True)
+
     class Meta:
         model = Restaurant
         fields = [
             'id', 'name', 'slug', 'cuisine', 'cuisines', 'address', 'image_url', 'banner_url',
-            'logo', 'banner', 'lat', 'lng', 'is_open', 'is_accepting_orders', 'is_pure_veg',
+            'logo', 'banner', 'lat', 'lng', 'is_open', 'is_accepting_orders', 'is_currently_open', 'is_pure_veg',
             'avg_rating', 'rating_count', 'delivery_time_min', 'price_for_two', 'offer_text',
-            'min_order', 'delivery_radius_km', 'is_favorite', 'distance_km',
+            'min_order', 'delivery_radius_km', 'packaging_charge', 'is_favorite', 'distance_km',
             'delivery_eta_minutes', 'is_serviceable'
         ]
+
+    def get_offer_text(self, obj):
+        best_coupon = obj.coupons.filter(is_active=True, is_visible=True).first()
+        if best_coupon:
+            if best_coupon.discount_type == 'PERCENT':
+                return f"{int(best_coupon.value)}% OFF UPTO ₹{int(best_coupon.max_discount or 100)}"
+            return f"FLAT ₹{int(best_coupon.value)} OFF"
+        return obj.offer_text or ''
 
     def get_is_favorite(self, obj):
         request = self.context.get('request')
@@ -152,16 +163,27 @@ class RestaurantDetailSerializer(serializers.ModelSerializer):
     reviews = serializers.SerializerMethodField()
     distance_km = serializers.SerializerMethodField()
     is_serviceable = serializers.SerializerMethodField()
+    is_currently_open = serializers.BooleanField(read_only=True)
+    offer_text = serializers.SerializerMethodField()
 
     class Meta:
         model = Restaurant
         fields = [
             'id', 'name', 'slug', 'cuisine', 'cuisines', 'address', 'image_url', 'banner_url',
-            'logo', 'banner', 'lat', 'lng', 'is_open', 'is_accepting_orders', 'is_pure_veg',
+            'logo', 'banner', 'lat', 'lng', 'is_open', 'is_accepting_orders', 'is_currently_open', 'is_pure_veg',
             'avg_rating', 'rating_count', 'delivery_time_min', 'price_for_two', 'offer_text',
-            'min_order', 'delivery_radius_km', 'is_favorite', 'distance_km', 'is_serviceable',
+            'min_order', 'delivery_radius_km', 'packaging_charge', 'opening_hours', 'holiday_dates',
+            'is_favorite', 'distance_km', 'is_serviceable',
             'bestsellers', 'categories', 'reviews'
         ]
+
+    def get_offer_text(self, obj):
+        best_coupon = obj.coupons.filter(is_active=True, is_visible=True).first()
+        if best_coupon:
+            if best_coupon.discount_type == 'PERCENT':
+                return f"{int(best_coupon.value)}% OFF UPTO ₹{int(best_coupon.max_discount or 100)}"
+            return f"FLAT ₹{int(best_coupon.value)} OFF"
+        return obj.offer_text or ''
 
     def get_is_favorite(self, obj):
         request = self.context.get('request')
@@ -214,8 +236,9 @@ class CouponSerializer(serializers.ModelSerializer):
     class Meta:
         model = Coupon
         fields = [
-            'id', 'code', 'description', 'discount_type', 'value', 'min_order',
-            'max_discount', 'first_order_only', 'is_active', 'restaurant'
+            'id', 'code', 'title', 'description', 'discount_type', 'value', 'min_order',
+            'max_discount', 'valid_from', 'valid_to', 'usage_limit_total', 'usage_limit_per_user',
+            'applicable_days', 'first_order_only', 'is_active', 'is_visible', 'restaurant'
         ]
 
 
@@ -285,8 +308,9 @@ class OrderSerializer(serializers.ModelSerializer):
             'partner_lat', 'partner_lng', 'location_updated_at',
             'customer_live_lat', 'customer_live_lng', 'customer_location_updated_at',
             'estimated_minutes', 'accepted_at', 'delivered_at', 'rejection_reason',
-            'prep_time_min', 'scheduled_for', 'items', 'events', 'review', 'created_at',
-            'updated_at'
+            'prep_time_min', 'scheduled_for', 'delivery_otp', 'is_manual_location',
+            'customer_location_source', 'rider_location_source', 'manual_checkin_stage',
+            'items', 'events', 'review', 'created_at', 'updated_at'
         ]
 
 
@@ -307,6 +331,8 @@ class DeliveryOrderSerializer(serializers.ModelSerializer):
             'dest_lat', 'dest_lng', 'total', 'rider_payout', 'status',
             'partner_lat', 'partner_lng', 'location_updated_at',
             'customer_live_lat', 'customer_live_lng', 'customer_location_updated_at',
+            'delivery_otp', 'is_manual_location', 'customer_location_source',
+            'rider_location_source', 'manual_checkin_stage',
             'customer_username', 'items', 'created_at',
         ]
 
@@ -315,17 +341,20 @@ class DeliveryOrderSerializer(serializers.ModelSerializer):
 # Restaurant Owner Serializers
 # -------------------------------------------------------------
 class OwnerRestaurantSerializer(serializers.ModelSerializer):
+    is_currently_open = serializers.BooleanField(read_only=True)
+
     class Meta:
         model = Restaurant
         fields = [
             'id', 'name', 'slug', 'cuisine', 'cuisines', 'address', 'image_url',
             'banner_url', 'logo', 'banner', 'lat', 'lng', 'is_open',
-            'is_approved', 'is_accepting_orders', 'is_pure_veg', 'avg_rating',
+            'is_approved', 'is_accepting_orders', 'is_currently_open', 'is_pure_veg', 'avg_rating',
             'rating_count', 'delivery_time_min', 'price_for_two', 'offer_text',
             'opening_time', 'closing_time', 'min_order', 'prep_time_min',
-            'delivery_radius_km', 'commission_percent'
+            'delivery_radius_km', 'commission_percent', 'packaging_charge',
+            'opening_hours', 'holiday_dates'
         ]
-        read_only_fields = ['id', 'slug', 'is_approved', 'avg_rating', 'rating_count', 'commission_percent']
+        read_only_fields = ['id', 'slug', 'is_approved', 'avg_rating', 'rating_count', 'commission_percent', 'is_currently_open']
 
 
 class OwnerMenuItemSerializer(serializers.ModelSerializer):
@@ -346,6 +375,7 @@ class OwnerOrderSerializer(serializers.ModelSerializer):
     items = OrderItemSerializer(many=True, read_only=True)
     customer_username = serializers.CharField(source='user.username', read_only=True)
     delivery_partner_username = serializers.CharField(source='delivery_partner.username', read_only=True, allow_null=True)
+    delivery_partner_phone = serializers.CharField(source='delivery_partner.profile.phone', read_only=True, allow_null=True)
 
     class Meta:
         model = Order
@@ -354,18 +384,29 @@ class OwnerOrderSerializer(serializers.ModelSerializer):
             'subtotal', 'delivery_fee', 'tax', 'platform_fee', 'discount', 'tip', 'total',
             'restaurant_earning', 'commission_amount', 'coupon_code', 'payment_method',
             'payment_status', 'instructions', 'status', 'delivery_partner_username',
-            'prep_time_min', 'accepted_at', 'rejection_reason', 'scheduled_for',
-            'items', 'created_at', 'updated_at'
+            'delivery_partner_phone', 'prep_time_min', 'accepted_at', 'rejection_reason',
+            'scheduled_for', 'delivery_otp', 'is_manual_location', 'customer_location_source',
+            'rider_location_source', 'manual_checkin_stage', 'items', 'created_at', 'updated_at'
         ]
 
 
 class OwnerCouponSerializer(serializers.ModelSerializer):
+    used_count = serializers.IntegerField(source='usages.count', read_only=True)
+    total_discount_given = serializers.SerializerMethodField()
+
     class Meta:
         model = Coupon
         fields = [
-            'id', 'code', 'description', 'discount_type', 'value', 'min_order',
-            'max_discount', 'valid_from', 'valid_to', 'is_active', 'first_order_only'
+            'id', 'code', 'title', 'description', 'discount_type', 'value', 'min_order',
+            'max_discount', 'valid_from', 'valid_to', 'usage_limit_total', 'usage_limit_per_user',
+            'applicable_days', 'is_active', 'is_visible', 'first_order_only',
+            'used_count', 'total_discount_given'
         ]
+
+    def get_total_discount_given(self, obj):
+        from django.db.models import Sum
+        val = obj.usages.aggregate(s=Sum('amount'))['s']
+        return float(val) if val is not None else 0.0
 
 
 class OwnerReviewSerializer(serializers.ModelSerializer):

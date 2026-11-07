@@ -9,6 +9,8 @@ import LiveMap from '../components/LiveMap';
 import Stepper from '../components/ui/Stepper';
 import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
+import Modal from '../components/ui/Modal';
+import AddressPicker from '../components/AddressPicker';
 import usePolling from '../hooks/usePolling';
 import useLiveLocation from '../hooks/useLiveLocation';
 import toast from 'react-hot-toast';
@@ -26,9 +28,41 @@ export default function TrackOrder() {
   const [billOpen, setBillOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
+  // Manual vs Auto GPS Tracking
+  const [locationMode, setLocationMode] = useState('GPS');
+  const [manualModalOpen, setManualModalOpen] = useState(false);
+  const [pendingPin, setPendingPin] = useState(null);
+  const [confirmDistanceModal, setConfirmDistanceModal] = useState(null);
+  const [updatingPin, setUpdatingPin] = useState(false);
+
   const { position, error: geoError } = useLiveLocation();
   const lastSentPos = useRef(null);
   const lastSentTime = useRef(0);
+
+  const handleSaveManualLocation = async (confirmed = false) => {
+    if (!pendingPin) return;
+    setUpdatingPin(true);
+    try {
+      await api.post(`orders/${id}/customer-location/`, {
+        lat: pendingPin.lat,
+        lng: pendingPin.lng,
+        source: 'MANUAL',
+        confirmed: confirmed,
+      });
+      toast.success('Delivery pin updated successfully!');
+      setManualModalOpen(false);
+      setConfirmDistanceModal(null);
+      fetchOrder();
+    } catch (err) {
+      if (err.response?.data?.requires_confirmation) {
+        setConfirmDistanceModal(err.response.data.detail);
+      } else {
+        toast.error(err.response?.data?.detail || 'Failed to update location');
+      }
+    } finally {
+      setUpdatingPin(false);
+    }
+  };
 
   const fetchOrder = useCallback(async () => {
     try {
@@ -177,6 +211,50 @@ export default function TrackOrder() {
         <Stepper status={order.status} orientation="horizontal" />
       </div>
 
+      {/* 4-digit Delivery Verification OTP Card */}
+      {order.delivery_otp && (order.status === 'READY' || order.status === 'OUT_FOR_DELIVERY') && (
+        <div
+          style={{
+            backgroundColor: 'rgba(27, 166, 114, 0.08)',
+            border: '2px dashed var(--success)',
+            borderRadius: 'var(--radius-lg)',
+            padding: '1.25rem 1.5rem',
+            marginBottom: '1.5rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12,
+          }}
+        >
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 800, color: 'var(--success)', fontSize: '0.95rem' }}>
+              <CheckCircle2 size={18} />
+              <span>DELIVERY VERIFICATION OTP</span>
+            </div>
+            <p style={{ margin: '0.25rem 0 0', fontSize: '0.82rem', color: 'var(--muted)' }}>
+              Share this 4-digit secret PIN with your delivery partner to verify handover.
+            </p>
+          </div>
+
+          <div
+            style={{
+              backgroundColor: 'var(--surface)',
+              border: '2px solid var(--success)',
+              padding: '0.5rem 1.25rem',
+              borderRadius: 'var(--radius-md)',
+              fontSize: '1.6rem',
+              fontWeight: 900,
+              letterSpacing: '6px',
+              color: 'var(--success)',
+              fontFamily: 'monospace',
+            }}
+          >
+            {order.delivery_otp}
+          </div>
+        </div>
+      )}
+
       {/* Live Map (when READY or OUT_FOR_DELIVERY) */}
       {(order.status === 'READY' || order.status === 'OUT_FOR_DELIVERY') && (
         <div
@@ -189,14 +267,106 @@ export default function TrackOrder() {
             marginBottom: '1.5rem',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-            <h3 style={{ fontSize: '1.1rem' }}>Live Delivery Tracker</h3>
-            <span style={{ fontSize: '0.78rem', color: 'var(--success)', fontWeight: 700 }}>
-              ● LIVE GPS
-            </span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+            <h3 style={{ fontSize: '1.1rem', margin: 0 }}>Live Delivery Tracker</h3>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span
+                style={{
+                  fontSize: '0.78rem',
+                  color: order.customer_location_source === 'MANUAL' ? 'var(--warning)' : 'var(--success)',
+                  fontWeight: 700,
+                }}
+              >
+                ● {order.customer_location_source === 'MANUAL' ? 'MANUAL PIN' : 'AUTO GPS'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingPin({
+                    lat: parseFloat(order.dest_lat),
+                    lng: parseFloat(order.dest_lng),
+                    address: order.address,
+                  });
+                  setManualModalOpen(true);
+                }}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  border: '1px solid var(--border)',
+                  backgroundColor: 'var(--surface)',
+                  color: 'var(--ink)',
+                  fontSize: '0.75rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <MapPin size={12} /> Adjust Pin
+              </button>
+            </div>
           </div>
           <LiveMap order={order} role="customer" />
         </div>
+      )}
+
+      {/* Adjust Pin Modal */}
+      {manualModalOpen && pendingPin && (
+        <Modal
+          isOpen={true}
+          onClose={() => setManualModalOpen(false)}
+          title="Adjust Exact Delivery Location"
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--muted)' }}>
+              Drag the pin or type an address to help the rider find your exact building or gate.
+            </p>
+
+            <AddressPicker
+              initialAddress={pendingPin.address}
+              initialPos={{ lat: pendingPin.lat, lng: pendingPin.lng }}
+              onSelect={({ address, lat, lng }) => {
+                setPendingPin({ address, lat, lng });
+              }}
+            />
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>
+              <Button variant="ghost" onClick={() => setManualModalOpen(false)} disabled={updatingPin}>
+                Cancel
+              </Button>
+              <Button variant="primary" loading={updatingPin} onClick={() => handleSaveManualLocation(false)}>
+                Confirm Location Pin
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Distance Confirmation Dialog (>2km) */}
+      {confirmDistanceModal && (
+        <Modal
+          isOpen={true}
+          onClose={() => setConfirmDistanceModal(null)}
+          title="Confirm Distant Location Change"
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div style={{ backgroundColor: 'rgba(245, 166, 35, 0.1)', padding: '1rem', borderRadius: 'var(--radius-md)', color: 'var(--ink)', fontSize: '0.9rem' }}>
+              ⚠️ {confirmDistanceModal}
+            </div>
+            <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--muted)' }}>
+              Moving the delivery pin significantly may affect the rider route and delivery time. Are you sure you want to proceed?
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <Button variant="ghost" onClick={() => setConfirmDistanceModal(null)} disabled={updatingPin}>
+                Cancel
+              </Button>
+              <Button variant="primary" loading={updatingPin} onClick={() => handleSaveManualLocation(true)}>
+                Yes, Change Pin
+              </Button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {/* Live GPS Sharing Control */}

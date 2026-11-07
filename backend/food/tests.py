@@ -571,3 +571,165 @@ class WalletPaymentAndRefundTest(TestCase):
 
         wallet.refresh_from_db()
         self.assertEqual(wallet.balance, Decimal('500.00'))  # Full refund restored
+
+
+class OwnerOrderTransitionsAndConflictTest(TestCase):
+    def setUp(self):
+        self.owner = make_user('owner_trans', 'RESTAURANT_OWNER')
+        self.restaurant = Restaurant.objects.create(
+            owner=self.owner, name='Owner Trans Kitchen', cuisine='Fast Food',
+            address='123 Trans St', lat=Decimal('13.04'), lng=Decimal('80.23'),
+            is_approved=True, is_open=True, is_accepting_orders=True
+        )
+        self.item = MenuItem.objects.create(
+            restaurant=self.restaurant, name='Burger', price=Decimal('120.00'), is_available=True
+        )
+        self.customer = make_user('cust_trans', 'CUSTOMER')
+        self.wallet = Wallet.objects.create(user=self.customer, balance=Decimal('500.00'))
+        self.order = Order.objects.create(
+            user=self.customer, restaurant=self.restaurant, address='Test St',
+            phone='9876543210', dest_lat=Decimal('13.041'), dest_lng=Decimal('80.231'),
+            subtotal=Decimal('120.00'), total=Decimal('150.00'), payment_method='WALLET',
+            payment_status='PAID', status='PLACED'
+        )
+
+    def test_status_transitions_and_409_conflict(self):
+        client = APIClient()
+        client.force_authenticate(user=self.owner)
+
+        # 1. Accept order
+        res_accept = client.post(f'/api/owner/orders/{self.order.id}/accept/', {'prep_time_min': 25})
+        self.assertEqual(res_accept.status_code, 200)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, 'ACCEPTED')
+        self.assertEqual(self.order.prep_time_min, 25)
+        self.assertTrue(bool(self.order.delivery_otp))
+
+        # 2. Re-accepting already accepted order should return 409 Conflict
+        res_conflict = client.post(f'/api/owner/orders/{self.order.id}/accept/', {'prep_time_min': 25})
+        self.assertEqual(res_conflict.status_code, 409)
+
+        # 3. Advance to PREPARING
+        res_prep = client.post(f'/api/owner/orders/{self.order.id}/preparing/')
+        self.assertEqual(res_prep.status_code, 200)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, 'PREPARING')
+
+        # 4. Advance to READY
+        res_ready = client.post(f'/api/owner/orders/{self.order.id}/ready/')
+        self.assertEqual(res_ready.status_code, 200)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, 'READY')
+
+    def test_reject_refunds_wallet_and_returns_conflict_if_already_modified(self):
+        client = APIClient()
+        client.force_authenticate(user=self.owner)
+
+        # Reject placed order
+        initial_balance = self.wallet.balance
+        res_reject = client.post(f'/api/owner/orders/{self.order.id}/reject/', {'reason': 'Out of ingredients'})
+        self.assertEqual(res_reject.status_code, 200)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, 'REJECTED')
+        self.assertEqual(self.order.rejection_reason, 'Out of ingredients')
+
+        self.wallet.refresh_from_db()
+        self.assertEqual(self.wallet.balance, initial_balance + self.order.total)
+
+        # Second reject on already REJECTED order returns 409 Conflict
+        res_conflict = client.post(f'/api/owner/orders/{self.order.id}/reject/', {'reason': 'Again'})
+        self.assertEqual(res_conflict.status_code, 409)
+
+
+class OwnerAutoCancelStaleOrdersTest(TestCase):
+    def test_lazy_auto_cancel_on_owner_order_fetch(self):
+        from django.utils import timezone
+        from datetime import timedelta
+
+        owner = make_user('owner_stale', 'RESTAURANT_OWNER')
+        rest = Restaurant.objects.create(
+            owner=owner, name='Stale Rest', cuisine='Fast Food',
+            address='Stale St', lat=Decimal('13.04'), lng=Decimal('80.23'),
+            is_approved=True, is_open=True, is_accepting_orders=True
+        )
+        cust = make_user('cust_stale', 'CUSTOMER')
+        w = Wallet.objects.create(user=cust, balance=Decimal('100.00'))
+
+        order = Order.objects.create(
+            user=cust, restaurant=rest, address='Stale St',
+            phone='9876543210', dest_lat=Decimal('13.041'), dest_lng=Decimal('80.231'),
+            subtotal=Decimal('100.00'), total=Decimal('120.00'), payment_method='WALLET',
+            payment_status='PAID', status='PLACED'
+        )
+        # Set created_at to 6 minutes ago
+        Order.objects.filter(pk=order.pk).update(created_at=timezone.now() - timedelta(minutes=6))
+
+        client = APIClient()
+        client.force_authenticate(user=owner)
+        res = client.get('/api/owner/orders/')
+        self.assertEqual(res.status_code, 200)
+
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'CANCELLED')
+        w.refresh_from_db()
+        self.assertEqual(w.balance, Decimal('220.00'))
+
+
+class ManualLocationAndOTPVerificationTest(TestCase):
+    def test_manual_location_and_otp_handover(self):
+        cust = make_user('cust_otp', 'CUSTOMER')
+        rider = make_user('rider_otp', 'DELIVERY')
+        rest = Restaurant.objects.create(
+            name='OTP Diner', cuisine='Indian', address='OTP Road',
+            lat=Decimal('13.0400'), lng=Decimal('80.2300'),
+            is_approved=True, is_open=True, is_accepting_orders=True
+        )
+        order = Order.objects.create(
+            user=cust, restaurant=rest, delivery_partner=rider, address='OTP Road',
+            phone='9876543210', dest_lat=Decimal('13.0400'), dest_lng=Decimal('80.2300'),
+            subtotal=Decimal('200.00'), total=Decimal('240.00'), status='OUT_FOR_DELIVERY',
+            delivery_otp='5432'
+        )
+
+        client = APIClient()
+
+        # Customer switches to manual location > 2km without confirmation
+        client.force_authenticate(user=cust)
+        res_unconfirmed = client.post(f'/api/orders/{order.id}/customer-location/', {
+            'lat': 13.0800,  # ~4.4km away
+            'lng': 80.2300,
+            'source': 'MANUAL',
+            'confirmed': False
+        }, format='json')
+        self.assertEqual(res_unconfirmed.status_code, 400)
+        self.assertTrue(res_unconfirmed.data.get('requires_confirmation'))
+
+        # Customer confirms location change
+        res_confirmed = client.post(f'/api/orders/{order.id}/customer-location/', {
+            'lat': 13.0800,
+            'lng': 80.2300,
+            'source': 'MANUAL',
+            'confirmed': True
+        }, format='json')
+        self.assertEqual(res_confirmed.status_code, 200)
+        order.refresh_from_db()
+        self.assertTrue(order.is_manual_location)
+        self.assertEqual(order.customer_location_source, 'MANUAL')
+
+        # Rider marks delivered without OTP -> should fail
+        client.force_authenticate(user=rider)
+        res_fail = client.post(f'/api/delivery/orders/{order.id}/status/', {
+            'status': 'DELIVERED',
+            'delivery_otp': '0000'
+        })
+        self.assertEqual(res_fail.status_code, 400)
+
+        # Rider marks delivered with valid OTP -> succeeds
+        res_succ = client.post(f'/api/delivery/orders/{order.id}/status/', {
+            'status': 'DELIVERED',
+            'delivery_otp': '5432'
+        })
+        self.assertEqual(res_succ.status_code, 200)
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'DELIVERED')
+

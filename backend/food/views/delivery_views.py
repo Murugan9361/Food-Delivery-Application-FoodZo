@@ -108,17 +108,30 @@ class DeliveryStatusView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        # Proximity enforcement for DELIVERED
-        if new_status == 'DELIVERED' and not settings.DEBUG:
-            if order.partner_lat is None or order.partner_lng is None:
-                return Response({'detail': 'Rider GPS location unknown. Please share location first.'}, status=status.HTTP_400_BAD_REQUEST)
-            dist = haversine(order.partner_lat, order.partner_lng, order.dest_lat, order.dest_lng)
-            radius = getattr(settings, 'DELIVERY_RADIUS_METERS', 150)
-            if dist > radius:
-                return Response(
-                    {'detail': f'You are {dist:.0f}m away from destination. Must be within {radius}m to mark delivered.'},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+        # Proximity enforcement or OTP verification for DELIVERED
+        if new_status == 'DELIVERED':
+            is_manual = (
+                order.is_manual_location or
+                order.customer_location_source == 'MANUAL' or
+                order.rider_location_source == 'MANUAL'
+            )
+            provided_otp = str(request.data.get('delivery_otp', '')).strip()
+
+            if is_manual or provided_otp:
+                if not provided_otp or (order.delivery_otp and provided_otp != order.delivery_otp):
+                    return Response({
+                        'detail': 'Invalid or missing 4-digit Delivery OTP. Customer must provide the OTP to complete delivery.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+            elif not settings.DEBUG:
+                if order.partner_lat is None or order.partner_lng is None:
+                    return Response({'detail': 'Rider GPS location unknown. Please share location or enter 4-digit OTP.'}, status=status.HTTP_400_BAD_REQUEST)
+                dist = haversine(order.partner_lat, order.partner_lng, order.dest_lat, order.dest_lng)
+                radius = getattr(settings, 'DELIVERY_RADIUS_METERS', 150)
+                if dist > radius:
+                    return Response(
+                        {'detail': f'You are {dist:.0f}m away from destination. Must be within {radius}m to mark delivered, or enter customer 4-digit OTP.'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
 
         update_fields = ['status']
         order.status = new_status
@@ -162,11 +175,16 @@ class DeliveryLocationView(APIView):
         except (TypeError, ValueError) as e:
             return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
+        source = request.data.get('source', 'GPS')
+        manual_stage = request.data.get('manual_stage', '')
+
         updated = Order.objects.filter(
             pk=pk, delivery_partner=request.user, status__in=['READY', 'OUT_FOR_DELIVERY']
         ).update(
             partner_lat=lat,
             partner_lng=lng,
+            rider_location_source=source,
+            manual_checkin_stage=manual_stage,
             location_updated_at=timezone.now(),
         )
 
