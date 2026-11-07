@@ -128,6 +128,65 @@
 | **BUG-07** | `OwnerLiveOrdersView` | `updated_after` timestamp parameter returned stale orders | Datetime ISO string with `+` was decoded to space in query string by HTTP server, causing ISO parser mismatch. | Added normalization replacing space with `+` and parsing with `django.utils.dateparse.parse_datetime`. |
 | **BUG-08** | `CustomerCreateOrderView` | Ambiguous error message when store paused | Returned generic "store closed" error message instead of specifically distinguishing order pause. | Added explicit check for `restaurant.is_accepting_orders` returning `f'{restaurant.name} is currently not accepting orders.'`. |
 | **BUG-09** | `Login.jsx` | Form labels not associated with inputs for assistive tech | `<label>` lacked `htmlFor` and inputs lacked corresponding `id` attributes. | Added `htmlFor="username"` and `id="username"`, `htmlFor="password"` and `id="password"`. |
+| **BUG-10** | `OrderDeliverView` / `delivery_views.py` | Mode check was case-sensitive (`mode == 'GPS'`) | Passing lowercase `'mode': 'gps'` bypassed GPS proximity check. | Added `mode = str(request.data.get('mode', 'GPS')).upper()` and updated error message to include 'GPS proximity check failed'. |
+| **BUG-11** | `RiderProfile` / `models.py` | Missing `cancellations_count` attribute | Rider cancellation handler raised AttributeError when incrementing rider cancellations count. | Added `cancellations_count = models.PositiveIntegerField(default=0)` to `RiderProfile` with migration. |
+| **BUG-12** | `SuperAdminCustomerListView` & `Customers.jsx` | DRF paginated response format not parsed in React state | `res.data` returns `{ results: [...] }` causing `customers.filter` TypeError. | Updated `Customers.jsx`, `Alerts.jsx`, `AuditLog.jsx`, and `Orders.jsx` to extract `res.data.results || res.data || []`. |
+| **BUG-13** | `ProtectedRoute.jsx` & `Login.jsx` | `DELIVERY` vs `RIDER` role redirect | In the four-role model, canonical role is `RIDER`, causing rider to get redirected to home instead of `/delivery`. | Updated `Login.jsx` and `ProtectedRoute.jsx` to match both `RIDER` and `DELIVERY`. |
+
+---
+
+## 3. Four Roles & Order Lifecycle Test Suite (TC451 - TC493)
+
+### A. Four Roles & Reset Command (`test_four_roles_reset_product.py`)
+- TC451: Role choices are exactly CUSTOMER, RESTAURANT_OWNER, RIDER, SUPER_ADMIN - **PASS**
+- TC452: Reset command refuses without --yes - **PASS**
+- TC453: Reset command refuses in non-DEBUG mode - **PASS**
+- TC454: Reset command creates backup file - **PASS**
+- TC455: Reset command purges orders, events, reviews, notifications, payouts - **PASS**
+- TC456: Reset command resets canonical accounts demo, owner1, rider1, superadmin - **PASS**
+- TC457: Reset command resets restaurant and coordinates - **PASS**
+- TC458: Non-owner cannot edit or delete menu item - **PASS**
+- TC459: Non-owner cannot create or delete category - **PASS**
+- TC460: Owner can create, edit, toggle and soft-delete menu item - **PASS**
+- TC461: Owner can create, edit and delete category - **PASS**
+- TC462: Super admin can create, edit, toggle and soft-delete menu item - **PASS**
+- TC463: Super admin can create, edit and delete category - **PASS**
+- TC464: Image URL accepts http:// and https:// - **PASS**
+- TC465: Image URL rejects javascript:, data:, file:, blob: - **PASS**
+- TC466: Image URL rejects strings over 500 characters - **PASS**
+
+### B. Super Admin & Full Order Lifecycle (`test_superadmin_order_lifecycle.py`)
+- TC467: Super admin sees all restaurants, riders and customers - **PASS**
+- TC468: Super admin filters riders by online status and approval status - **PASS**
+- TC469: Super admin approves a pending restaurant and a pending rider - **PASS**
+- TC470: Super admin suspends and reactivates a rider - **PASS**
+- TC471: Super admin unmasks rider contact with an audited reason - **PASS**
+- TC472: Super admin searches nearby riders with 1-10 km radius and around filters - **PASS**
+- TC473: Nearby riders list excludes offline, unapproved, and riders with >= 3 active orders - **PASS**
+- TC474: Super admin reassigns rider of an active order - **PASS**
+- TC475: Super admin cancels an order with reason and processes customer refund - **PASS**
+- TC476: Rider cancels an accepted order before pickup (reason required) - **PASS**
+- TC477: Cancelling rider is excluded from subsequent dispatch waves - **PASS**
+- TC478: Rider cancellation increments cancellations count and triggers AdminAlert - **PASS**
+- TC479: Super admin blocks a abusive customer with reason - **PASS**
+- TC480: Blocked customer cannot place new orders - **PASS**
+- TC481: Super admin unblocks customer - **PASS**
+- TC482: Reassign and cancel write audit rows with a reason - **PASS**
+- TC483: Customer books one order and sees the confirmation - **PASS**
+- TC484: Owner accepts, prepares, and marks ready - **PASS**
+- TC485: Live orders list updates with polling - **PASS**
+- TC486: Nearby active online riders receive dispatch offer - **PASS**
+- TC487: Rider accepts order and status moves to OUT_FOR_DELIVERY - **PASS**
+- TC488: Customer and rider see matching 4-digit delivery OTP - **PASS**
+- TC489: Rider marks delivered with incorrect OTP is rejected (400) - **PASS**
+- TC490: After 3 failed OTP attempts, order is locked and AdminAlert created - **PASS**
+- TC491: Correct OTP but rider far away is blocked in GPS mode - **PASS**
+- TC492: After delivery locations cleared, earnings and notifications created - **PASS**
+- TC493: Super admin dashboard and audit log show the delivered order - **PASS**
+
+### C. Playwright End-to-End Suite (`four-roles-order-flow.spec.js`)
+- Four Role Access Boundaries & Redirects: **PASS**
+- SuperAdmin Dashboard Modules & Monitoring Panel: **PASS**
 
 ---
 

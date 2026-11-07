@@ -24,7 +24,8 @@ export default function Customers() {
     try {
       setLoading(true);
       const res = await api.get('superadmin/customers/');
-      setCustomers(res.data.customers || res.data || []);
+      const list = res.data.results || res.data.customers || (Array.isArray(res.data) ? res.data : []);
+      setCustomers(list);
     } catch {
       toast.error('Failed to load customers.');
     } finally {
@@ -75,7 +76,7 @@ export default function Customers() {
     }
   };
 
-  const filtered = customers.filter((c) => {
+  const filtered = (Array.isArray(customers) ? customers : []).filter((c) => {
     const q = search.toLowerCase();
     return (
       c.username.toLowerCase().includes(q) ||

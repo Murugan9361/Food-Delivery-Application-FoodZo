@@ -27,6 +27,7 @@ from ..audit import log_admin_action
 from ..alert_engine import evaluate_admin_alerts, create_alert_if_not_exists
 from ..dispatch import dispatch_order_wave
 from ..utils import haversine, validate_coordinates
+from ..serializers import MenuCategorySerializer, OwnerMenuItemSerializer
 
 
 def mask_phone(phone):
@@ -146,7 +147,7 @@ class SuperAdminDashboardView(APIView):
         ]
 
         # Top 5 Riders
-        top_riders_qs = User.objects.filter(profile__role='DELIVERY').annotate(
+        top_riders_qs = User.objects.filter(profile__role__in=['RIDER', 'DELIVERY']).annotate(
             deliveries_count=Count('deliveries', filter=Q(deliveries__created_at__gte=start_date, deliveries__status='DELIVERED'))
         ).select_related('profile').order_by('-deliveries_count')[:5]
 
@@ -225,7 +226,7 @@ class SuperAdminMapView(APIView):
             })
 
         # Riders
-        rider_users = User.objects.filter(profile__role='DELIVERY').select_related('profile', 'rider_profile')
+        rider_users = User.objects.filter(profile__role__in=['RIDER', 'DELIVERY']).select_related('profile', 'rider_profile')
         if rider_filter:
             rider_users = rider_users.filter(username__icontains=rider_filter)
 
@@ -307,7 +308,7 @@ class SuperAdminRiderTrailView(APIView):
 
     def get(self, request, pk):
         try:
-            rider = User.objects.get(pk=pk, profile__role='DELIVERY')
+            rider = User.objects.get(pk=pk, profile__role__in=['RIDER', 'DELIVERY'])
         except User.DoesNotExist:
             return Response({'detail': 'Rider not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -699,7 +700,7 @@ class SuperAdminRiderListView(APIView):
     permission_classes = [IsSuperAdmin]
 
     def get(self, request):
-        qs = User.objects.filter(profile__role='DELIVERY').select_related('profile', 'rider_profile')
+        qs = User.objects.filter(profile__role__in=['RIDER', 'DELIVERY']).select_related('profile', 'rider_profile')
 
         q = request.query_params.get('search')
         if q:
@@ -754,7 +755,7 @@ class SuperAdminRiderDetailView(APIView):
 
     def get(self, request, pk):
         try:
-            u = User.objects.select_related('profile', 'rider_profile').get(pk=pk, profile__role='DELIVERY')
+            u = User.objects.select_related('profile', 'rider_profile').get(pk=pk, profile__role__in=['RIDER', 'DELIVERY'])
         except User.DoesNotExist:
             return Response({'detail': 'Rider not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -815,7 +816,7 @@ class SuperAdminRiderApproveView(APIView):
 
     def post(self, request, pk):
         try:
-            u = User.objects.get(pk=pk, profile__role='DELIVERY')
+            u = User.objects.get(pk=pk, profile__role__in=['RIDER', 'DELIVERY'])
         except User.DoesNotExist:
             return Response({'detail': 'Rider not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -846,7 +847,7 @@ class SuperAdminRiderRejectView(APIView):
         if err: return err
 
         try:
-            u = User.objects.get(pk=pk, profile__role='DELIVERY')
+            u = User.objects.get(pk=pk, profile__role__in=['RIDER', 'DELIVERY'])
         except User.DoesNotExist:
             return Response({'detail': 'Rider not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -882,7 +883,7 @@ class SuperAdminRiderSuspendView(APIView):
         if err: return err
 
         try:
-            u = User.objects.get(pk=pk, profile__role='DELIVERY')
+            u = User.objects.get(pk=pk, profile__role__in=['RIDER', 'DELIVERY'])
         except User.DoesNotExist:
             return Response({'detail': 'Rider not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -925,7 +926,7 @@ class SuperAdminRiderReactivateView(APIView):
 
     def post(self, request, pk):
         try:
-            u = User.objects.get(pk=pk, profile__role='DELIVERY')
+            u = User.objects.get(pk=pk, profile__role__in=['RIDER', 'DELIVERY'])
         except User.DoesNotExist:
             return Response({'detail': 'Rider not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -956,7 +957,7 @@ class SuperAdminRiderForceOfflineView(APIView):
         if err: return err
 
         try:
-            u = User.objects.get(pk=pk, profile__role='DELIVERY')
+            u = User.objects.get(pk=pk, profile__role__in=['RIDER', 'DELIVERY'])
         except User.DoesNotExist:
             return Response({'detail': 'Rider not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -1757,7 +1758,7 @@ class SuperAdminPayoutGenerateView(APIView):
                 created_payouts.append(payout.id)
 
         # Generate for riders
-        for rider in User.objects.filter(profile__role='DELIVERY'):
+        for rider in User.objects.filter(profile__role__in=['RIDER', 'DELIVERY']):
             deliveries = Order.objects.filter(
                 delivery_partner=rider,
                 status='DELIVERED',
@@ -1896,7 +1897,7 @@ class SuperAdminAnnouncementView(APIView):
         if audience == 'OWNERS':
             users_qs = users_qs.filter(profile__role='RESTAURANT_OWNER')
         elif audience == 'RIDERS':
-            users_qs = users_qs.filter(profile__role='DELIVERY')
+            users_qs = users_qs.filter(profile__role__in=['RIDER', 'DELIVERY'])
         elif audience == 'CUSTOMERS':
             users_qs = users_qs.filter(profile__role='CUSTOMER')
 

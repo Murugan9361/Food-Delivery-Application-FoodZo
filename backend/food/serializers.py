@@ -294,9 +294,13 @@ class OrderCreateSerializer(serializers.Serializer):
 
     def to_internal_value(self, data):
         if isinstance(data, dict):
+            data = data.copy()
             if 'restaurant_id' in data and 'restaurant' not in data:
-                data = data.copy()
                 data['restaurant'] = data['restaurant_id']
+            if 'lat' in data and 'dest_lat' not in data:
+                data['dest_lat'] = data['lat']
+            if 'lng' in data and 'dest_lng' not in data:
+                data['dest_lng'] = data['lng']
         return super().to_internal_value(data)
     address_id = serializers.IntegerField(required=False, allow_null=True)
     address = serializers.CharField(required=False, allow_blank=True)

@@ -435,7 +435,7 @@ class OwnerOrderAcceptView(APIView):
             order=order
         )
         # Notify available riders
-        riders = User.objects.filter(profile__role='DELIVERY', profile__is_online=True)[:5]
+        riders = User.objects.filter(profile__role__in=['RIDER', 'DELIVERY'], profile__is_online=True)[:5]
         for rider in riders:
             Notification.objects.create(
                 user=rider,
@@ -557,7 +557,7 @@ class OwnerOrderReadyView(APIView):
             order=order,
         )
         # Notify riders
-        riders = User.objects.filter(profile__role='DELIVERY', profile__is_online=True)[:5]
+        riders = User.objects.filter(profile__role__in=['RIDER', 'DELIVERY'], profile__is_online=True)[:5]
         for rider in riders:
             Notification.objects.create(
                 user=rider,
@@ -586,7 +586,7 @@ class OwnerOrderDispatchView(APIView):
         from ..dispatch import dispatch_order_wave, manual_dispatch_rider
         if rider_id:
             try:
-                target_rider = User.objects.get(pk=rider_id, profile__role='DELIVERY')
+                target_rider = User.objects.get(pk=rider_id, profile__role__in=['RIDER', 'DELIVERY'])
                 result = manual_dispatch_rider(order, target_rider)
                 return Response(result)
             except User.DoesNotExist:

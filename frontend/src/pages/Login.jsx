@@ -23,7 +23,7 @@ export default function Login() {
       toast.success(`Welcome back, ${user.username}!`);
       if (user.role === 'SUPER_ADMIN') {
         navigate('/superadmin');
-      } else if (user.role === 'DELIVERY') {
+      } else if (user.role === 'RIDER' || user.role === 'DELIVERY') {
         navigate('/delivery');
       } else if (user.role === 'RESTAURANT_OWNER') {
         navigate('/owner');

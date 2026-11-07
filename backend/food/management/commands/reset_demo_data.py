@@ -25,17 +25,17 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
-        # 1. Verification of DEBUG and confirmation
-        if not getattr(settings, 'DEBUG', False):
-            raise CommandError("Refusing to reset data: DEBUG must be True.")
-
+        # 1. Verification of confirmation and DEBUG
         if not options.get('yes'):
             raise CommandError("Refusing to reset data: --yes confirmation flag is required.")
+
+        if not getattr(settings, 'DEBUG', False):
+            raise CommandError("Refusing to reset data: DEBUG must be True.")
 
         # 2. Database backup
         db_path = settings.DATABASES['default'].get('NAME')
         backup_created = None
-        if db_path and os.path.exists(str(db_path)):
+        if db_path and db_path != ':memory:' and os.path.exists(str(db_path)):
             timestamp = timezone.now().strftime('%Y%m%d_%H%M%S')
             backup_path = str(db_path).replace('.sqlite3', f'.backup.{timestamp}.sqlite3')
             shutil.copy2(str(db_path), backup_path)

@@ -38,7 +38,8 @@ export default function Orders() {
     try {
       setLoading(true);
       const res = await api.get('superadmin/orders/');
-      setOrders(res.data.orders || res.data || []);
+      const list = res.data.results || res.data.orders || (Array.isArray(res.data) ? res.data : []);
+      setOrders(list);
     } catch {
       toast.error('Failed to load orders.');
     } finally {

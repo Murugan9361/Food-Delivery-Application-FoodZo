@@ -22,7 +22,8 @@ export default function Alerts() {
       setLoading(true);
       const params = statusFilter === 'ALL' ? {} : { status: statusFilter };
       const res = await api.get('superadmin/alerts/', { params });
-      setAlerts(res.data.alerts || res.data || []);
+      const list = res.data.results || res.data.alerts || (Array.isArray(res.data) ? res.data : []);
+      setAlerts(list);
     } catch {
       toast.error('Failed to load alerts.');
     } finally {

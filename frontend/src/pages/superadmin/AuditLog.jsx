@@ -17,7 +17,8 @@ export default function AuditLog() {
     try {
       setLoading(true);
       const res = await api.get('superadmin/audit/');
-      setLogs(res.data.logs || res.data || []);
+      const list = res.data.results || res.data.logs || (Array.isArray(res.data) ? res.data : []);
+      setLogs(list);
     } catch {
       toast.error('Failed to load audit logs.');
     } finally {

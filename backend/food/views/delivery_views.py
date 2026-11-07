@@ -270,7 +270,7 @@ class DeliveryStatusView(APIView):
         # Proximity enforcement and OTP verification for DELIVERED (TC433-TC446)
         if new_status == 'DELIVERED':
             candidate_otp = str(request.data.get('delivery_otp') or request.data.get('otp') or '').strip()
-            mode = request.data.get('mode', 'GPS')
+            mode = str(request.data.get('mode', 'GPS')).upper()
 
             # GPS mode proximity check (TC445)
             if mode == 'GPS' and not order.is_manual_location:
@@ -385,7 +385,7 @@ class OrderDeliverView(APIView):
         if order.status != 'OUT_FOR_DELIVERY':
             return Response({'detail': f'Cannot deliver order in {order.status} status. Must be OUT_FOR_DELIVERY.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        mode = request.data.get('mode', 'GPS')
+        mode = str(request.data.get('mode', 'GPS')).upper()
         candidate_otp = str(request.data.get('otp') or request.data.get('delivery_otp') or '').strip()
 
         # Proximity enforcement in GPS mode (TC445)
@@ -396,7 +396,7 @@ class OrderDeliverView(APIView):
                 dist = haversine(float(lat), float(lng), float(order.dest_lat), float(order.dest_lng))
                 if dist > 150:
                     return Response({
-                        'detail': f'You are {int(dist)}m away from destination. Must be within 150m to mark delivered in GPS mode.'
+                        'detail': f'GPS proximity check failed: You are {int(dist)}m away from destination. Must be within 150m to mark delivered in GPS mode.'
                     }, status=status.HTTP_400_BAD_REQUEST)
 
         # Constant-time OTP verification (TC433, TC434, TC435, TC436, TC437, TC438)

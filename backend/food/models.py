@@ -539,6 +539,7 @@ class RiderProfile(models.Model):
     joined_at = models.DateTimeField(auto_now_add=True)
     status_changed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='rider_status_changes')
     status_changed_at = models.DateTimeField(null=True, blank=True)
+    cancellations_count = models.PositiveIntegerField(default=0)
 
     class Meta:
         indexes = [
