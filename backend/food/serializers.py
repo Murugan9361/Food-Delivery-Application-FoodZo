@@ -276,6 +276,13 @@ class OrderCreateItemSerializer(serializers.Serializer):
 
 class OrderCreateSerializer(serializers.Serializer):
     restaurant = serializers.IntegerField()
+
+    def to_internal_value(self, data):
+        if isinstance(data, dict):
+            if 'restaurant_id' in data and 'restaurant' not in data:
+                data = data.copy()
+                data['restaurant'] = data['restaurant_id']
+        return super().to_internal_value(data)
     address_id = serializers.IntegerField(required=False, allow_null=True)
     address = serializers.CharField(required=False, allow_blank=True)
     phone = serializers.CharField(max_length=15)
@@ -316,6 +323,17 @@ class OrderSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
+        request = self.context.get('request')
+        user = request.user if request else None
+
+        # TC431: OTP visible only to the order's own customer while OUT_FOR_DELIVERY
+        is_own_customer = (user is None) or (user and user.id == instance.user_id)
+        if is_own_customer and instance.status == 'OUT_FOR_DELIVERY':
+            from .otp_utils import get_customer_plain_otp
+            data['delivery_otp'] = get_customer_plain_otp(instance)
+        else:
+            data['delivery_otp'] = None
+
         # TC262: Customer sees rider only for own active order: hidden otherwise
         if instance.status in ['DELIVERED', 'CANCELLED', 'REJECTED'] or instance.delivery_partner_id is None:
             data['partner_lat'] = None
@@ -344,7 +362,7 @@ class DeliveryOrderSerializer(serializers.ModelSerializer):
             'dest_lat', 'dest_lng', 'total', 'rider_payout', 'status',
             'partner_lat', 'partner_lng', 'location_updated_at',
             'customer_live_lat', 'customer_live_lng', 'customer_location_updated_at',
-            'delivery_otp', 'is_manual_location', 'customer_location_source',
+            'is_manual_location', 'customer_location_source',
             'rider_location_source', 'manual_checkin_stage',
             'customer_username', 'items', 'created_at',
         ]
@@ -439,7 +457,7 @@ class OwnerOrderSerializer(serializers.ModelSerializer):
             'restaurant_earning', 'commission_amount', 'coupon_code', 'payment_method',
             'payment_status', 'instructions', 'status', 'delivery_partner_username',
             'delivery_partner_phone', 'prep_time_min', 'accepted_at', 'rejection_reason',
-            'scheduled_for', 'delivery_otp', 'is_manual_location', 'customer_location_source',
+            'scheduled_for', 'is_manual_location', 'customer_location_source',
             'rider_location_source', 'manual_checkin_stage', 'items', 'created_at', 'updated_at'
         ]
 

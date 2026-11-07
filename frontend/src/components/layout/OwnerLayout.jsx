@@ -13,7 +13,7 @@ import toast from 'react-hot-toast';
 
 const navSections = [
   {
-    title: 'Operations',
+    title: 'OPERATIONS',
     items: [
       { to: '/owner', label: 'Overview', icon: LayoutDashboard, end: true },
       { to: '/owner/orders', label: 'Live Orders', icon: ShoppingBag, badgeKey: 'orders' },
@@ -21,7 +21,7 @@ const navSections = [
     ],
   },
   {
-    title: 'Growth & Finance',
+    title: 'GROWTH & FINANCE',
     items: [
       { to: '/owner/offers', label: 'Coupons & Offers', icon: Tag },
       { to: '/owner/reviews', label: 'Customer Reviews', icon: Star },
@@ -30,7 +30,7 @@ const navSections = [
     ],
   },
   {
-    title: 'Configuration',
+    title: 'CONFIGURATION',
     items: [
       { to: '/owner/settings', label: 'Store Settings', icon: Settings },
     ],
@@ -154,12 +154,12 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
               <div key={sec.title}>
                 <div
                   style={{
-                    fontSize: '0.68rem',
+                    fontSize: '0.72rem',
                     fontWeight: 800,
                     textTransform: 'uppercase',
-                    letterSpacing: '0.08em',
+                    letterSpacing: '0.06em',
                     color: 'var(--muted)',
-                    padding: '0 0.75rem 0.4rem',
+                    padding: '0.35rem 0.75rem 0.35rem',
                   }}
                 >
                   {sec.title}

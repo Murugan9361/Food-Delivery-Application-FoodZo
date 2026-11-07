@@ -1,3 +1,4 @@
+from datetime import timedelta
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
@@ -7,6 +8,7 @@ from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from ..serializers import RegisterSerializer
 from ..models import UserProfile, Restaurant, Wallet
+from ..throttling import AdminLoginThrottle
 
 
 class RegisterView(APIView):
@@ -15,6 +17,11 @@ class RegisterView(APIView):
     def post(self, request):
         data = request.data.copy()
         role = data.get('role', 'CUSTOMER')
+
+        # Admin roles can NEVER be chosen at public registration (TC317)
+        if role in ['ADMIN', 'SUPER_ADMIN']:
+            return Response({'role': 'Admin roles cannot be chosen at public registration.'},
+                            status=status.HTTP_400_BAD_REQUEST)
 
         # Validate early for RESTAURANT_OWNER
         if role == 'RESTAURANT_OWNER':
@@ -56,6 +63,7 @@ class RegisterView(APIView):
 
 class LoginView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [AdminLoginThrottle]
 
     def post(self, request):
         username = request.data.get('username')
@@ -65,6 +73,11 @@ class LoginView(APIView):
             return Response({'detail': 'Invalid credentials.'}, status=status.HTTP_401_UNAUTHORIZED)
         refresh = RefreshToken.for_user(user)
         role = user.profile.role if hasattr(user, 'profile') else 'CUSTOMER'
+
+        # Super Admin session: 8 hours JWT lifetime (TC318)
+        if role == 'SUPER_ADMIN':
+            refresh.set_exp(lifetime=timedelta(hours=8))
+            refresh.access_token.set_exp(lifetime=timedelta(hours=8))
 
         # For owner, include approval status
         extra = {}
@@ -81,6 +94,11 @@ class LoginView(APIView):
             'refresh': str(refresh),
             'username': user.username,
             'role': role,
+            'user': {
+                'id': user.id,
+                'username': user.username,
+                'role': role,
+            },
             **extra,
         })
 

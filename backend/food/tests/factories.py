@@ -30,6 +30,7 @@ def make_user(username, role='CUSTOMER', password='testpass123', is_online=True)
 
 def make_restaurant(owner=None, name='Test Diner', is_approved=True, is_open=True, is_accepting_orders=True, **kwargs):
     defaults = {
+        'approval_status': 'APPROVED' if is_approved else 'PENDING',
         'cuisine': 'Multi-Cuisine',
         'address': '123 Test Street, T. Nagar, Chennai',
         'lat': Decimal('13.0418'),

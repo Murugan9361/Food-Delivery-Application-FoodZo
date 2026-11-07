@@ -21,7 +21,9 @@ export default function Login() {
     try {
       const user = await login(form.username, form.password);
       toast.success(`Welcome back, ${user.username}!`);
-      if (user.role === 'DELIVERY') {
+      if (user.role === 'SUPER_ADMIN') {
+        navigate('/superadmin');
+      } else if (user.role === 'DELIVERY') {
         navigate('/delivery');
       } else if (user.role === 'RESTAURANT_OWNER') {
         navigate('/owner');

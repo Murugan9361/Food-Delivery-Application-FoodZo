@@ -46,10 +46,21 @@ class IsApprovedRestaurantOwner(BasePermission):
         # Check if they own an approved restaurant
         try:
             restaurant = Restaurant.objects.get(owner=request.user)
-            if not restaurant.is_approved:
+            if restaurant.approval_status != 'APPROVED' and not restaurant.is_approved:
                 self.message = "Your restaurant is pending approval by admin."
                 return False
         except Restaurant.DoesNotExist:
             self.message = "No restaurant found for this account."
             return False
         return True
+
+
+class IsSuperAdmin(BasePermission):
+    message = "Super Admin privileges required."
+
+    def has_permission(self, request, view):
+        if not (request.user and request.user.is_authenticated):
+            return False
+        if not hasattr(request.user, 'profile'):
+            return False
+        return request.user.profile.role == 'SUPER_ADMIN' or request.user.is_superuser

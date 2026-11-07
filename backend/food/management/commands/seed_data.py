@@ -9,14 +9,31 @@ from django.utils import timezone
 from food.models import (
     UserProfile, Restaurant, MenuCategory, MenuItem, ItemVariant,
     AddonGroup, Addon, Coupon, Address, Review, Order, OrderItem,
-    OrderEvent, Wallet, WalletTransaction, Notification, Collection, SupportTicket
+    OrderEvent, Wallet, WalletTransaction, Notification, Collection, SupportTicket,
+    RiderProfile, CustomerProfile, AuditLog, AdminAlert, PlatformSetting, Payout, RiderLocationHistory
 )
+from food.alert_engine import evaluate_admin_alerts
 
 
 class Command(BaseCommand):
     help = 'Seed database with FoodZo premium Swiggy-style demo data'
 
     def handle(self, *args, **options):
+        # 0. Create superadmin user (TC311, TC320)
+        superadmin, _ = User.objects.get_or_create(
+            username='superadmin',
+            defaults={'email': 'superadmin@foodzo.com', 'is_staff': True, 'is_superuser': True}
+        )
+        superadmin.set_password('admin1234')
+        superadmin.is_staff = True
+        superadmin.is_superuser = True
+        superadmin.save()
+        UserProfile.objects.update_or_create(
+            user=superadmin,
+            defaults={'role': 'SUPER_ADMIN', 'full_name': 'Chief Platform Administrator', 'phone': '9999999990'}
+        )
+        Wallet.objects.get_or_create(user=superadmin)
+
         # 1. Create superuser admin
         admin_user, _ = User.objects.get_or_create(
             username='admin', defaults={'email': 'admin@foodzo.com', 'is_staff': True, 'is_superuser': True}
@@ -30,7 +47,7 @@ class Command(BaseCommand):
             defaults={'role': 'ADMIN', 'phone': '9999999999', 'full_name': 'System Administrator'}
         )
 
-        # 2. Create demo customer
+        # 2. Create demo customer and 20 customers
         demo_cust, _ = User.objects.get_or_create(
             username='demo', defaults={'email': 'demo@foodzo.com'}
         )
@@ -40,6 +57,7 @@ class Command(BaseCommand):
             user=demo_cust,
             defaults={'role': 'CUSTOMER', 'phone': '9876543210', 'full_name': 'Karthik Raja'}
         )
+        CustomerProfile.objects.update_or_create(user=demo_cust, defaults={'is_blocked': False})
 
         # Create wallet with ₹200 balance for demo customer
         wallet, _ = Wallet.objects.get_or_create(user=demo_cust)
@@ -51,7 +69,34 @@ class Command(BaseCommand):
                 description='Welcome bonus FoodZo Cash'
             )
 
-        # 3. Create demo delivery partners (rider, rider1, rider2)
+        # Seed 19 more customers (total 20 customers, with customer20 blocked)
+        all_customers = [demo_cust]
+        for c_idx in range(2, 21):
+            c_user, _ = User.objects.get_or_create(
+                username=f'customer{c_idx}',
+                defaults={'email': f'customer{c_idx}@foodzo.com'}
+            )
+            c_user.set_password('demo1234')
+            c_user.save()
+            UserProfile.objects.update_or_create(
+                user=c_user,
+                defaults={'role': 'CUSTOMER', 'phone': f'98765432{c_idx:02d}', 'full_name': f'Diner User {c_idx}'}
+            )
+            is_blocked = (c_idx == 20)
+            CustomerProfile.objects.update_or_create(
+                user=c_user,
+                defaults={
+                    'is_blocked': is_blocked,
+                    'blocked_reason': 'Account suspended due to policy violation' if is_blocked else ''
+                }
+            )
+            c_wallet, _ = Wallet.objects.get_or_create(user=c_user)
+            if c_wallet.balance == 0:
+                c_wallet.balance = Decimal('100.00')
+                c_wallet.save(update_fields=['balance'])
+            all_customers.append(c_user)
+
+        # 3. Create demo delivery partners (rider, rider1 to rider8: 8 riders)
         demo_rider, _ = User.objects.get_or_create(
             username='rider', defaults={'email': 'rider@foodzo.com'}
         )
@@ -65,34 +110,49 @@ class Command(BaseCommand):
                 'last_location_time': timezone.now()
             }
         )
-
-        rider1, _ = User.objects.get_or_create(
-            username='rider1', defaults={'email': 'rider1@foodzo.com'}
-        )
-        rider1.set_password('rider1234')
-        rider1.save()
-        UserProfile.objects.update_or_create(
-            user=rider1,
-            defaults={
-                'role': 'DELIVERY', 'phone': '9876543212', 'full_name': 'Senthil Kumar (Rider 1)',
-                'is_online': True, 'current_lat': Decimal('13.0425'), 'current_lng': Decimal('80.2350'),
-                'last_location_time': timezone.now()
-            }
+        RiderProfile.objects.update_or_create(
+            user=demo_rider,
+            defaults={'approval_status': 'APPROVED', 'vehicle_type': 'Bike', 'vehicle_number': 'TN-01-AB-1234'}
         )
 
-        rider2, _ = User.objects.get_or_create(
-            username='rider2', defaults={'email': 'rider2@foodzo.com'}
-        )
-        rider2.set_password('rider1234')
-        rider2.save()
-        UserProfile.objects.update_or_create(
-            user=rider2,
-            defaults={
-                'role': 'DELIVERY', 'phone': '9876543213', 'full_name': 'Vignesh Raj (Rider 2)',
-                'is_online': True, 'current_lat': Decimal('13.0450'), 'current_lng': Decimal('80.2380'),
-                'last_location_time': timezone.now()
-            }
-        )
+        rider_configs = [
+            # username, full_name, approval, is_online, stale_mins, vehicle
+            ('rider1', 'Senthil Kumar (Rider 1)', 'APPROVED', True, 0, 'Honda Activa (TN-09-CD-1111)'),
+            ('rider2', 'Vignesh Raj (Rider 2)', 'APPROVED', True, 0, 'Bajaj Pulsar (TN-07-EF-2222)'),
+            ('rider3', 'Kannan Mani (Rider 3 - Stale)', 'APPROVED', True, 15, 'TVS Jupiter (TN-05-GH-3333)'),
+            ('rider4', 'Arun Prasad (Rider 4 - Pending)', 'PENDING', False, 0, 'Hero Splendor (TN-03-IJ-4444)'),
+            ('rider5', 'Vijay Anand (Rider 5 - Suspended)', 'SUSPENDED', False, 0, 'Royal Enfield (TN-01-KL-5555)'),
+            ('rider6', 'Suresh Babu (Rider 6)', 'APPROVED', True, 0, 'Ather 450X (TN-10-MN-6666)'),
+            ('rider7', 'Deepak Nathan (Rider 7)', 'APPROVED', True, 0, 'Yamaha Ray (TN-02-OP-7777)'),
+            ('rider8', 'Ganesh Moorthy (Rider 8)', 'APPROVED', False, 0, 'Suzuki Access (TN-08-QR-8888)'),
+        ]
+
+        seeded_riders = [demo_rider]
+        for r_uname, r_name, r_appr, r_online, r_stale, r_veh in rider_configs:
+            ru, _ = User.objects.get_or_create(
+                username=r_uname, defaults={'email': f'{r_uname}@foodzo.com'}
+            )
+            ru.set_password('rider1234')
+            ru.save()
+            loc_time = timezone.now() - timedelta(minutes=r_stale) if r_stale > 0 else timezone.now()
+            UserProfile.objects.update_or_create(
+                user=ru,
+                defaults={
+                    'role': 'DELIVERY', 'phone': f'98765433{r_uname[-1]}0', 'full_name': r_name,
+                    'is_online': r_online, 'current_lat': Decimal('13.0440'), 'current_lng': Decimal('80.2360'),
+                    'last_location_time': loc_time
+                }
+            )
+            RiderProfile.objects.update_or_create(
+                user=ru,
+                defaults={
+                    'approval_status': r_appr,
+                    'vehicle_type': 'Bike',
+                    'vehicle_number': r_veh.split('(')[-1].replace(')', '') if '(' in r_veh else 'TN-01-XX-9999',
+                    'status_reason': 'Automated demo seeding' if r_appr != 'APPROVED' else ''
+                }
+            )
+            seeded_riders.append(ru)
 
         # 4. Create Approved Restaurant Owner
         owner1, _ = User.objects.get_or_create(
@@ -509,4 +569,176 @@ class Command(BaseCommand):
             }
         )
 
-        self.stdout.write(self.style.SUCCESS('FoodZo Swiggy-style database successfully seeded!'))
+        # 14. Ensure 8 Restaurants with 1 PENDING and 1 SUSPENDED (TC327, TC339)
+        # Coastal Catch is PENDING
+        coastal = Restaurant.objects.filter(name='The Coastal Catch').first()
+        if coastal:
+            coastal.approval_status = 'PENDING'
+            coastal.is_approved = False
+            coastal.save()
+
+        # Set Little Italy as SUSPENDED
+        little_italy = Restaurant.objects.filter(name__icontains='Little Italy').first()
+        if little_italy:
+            little_italy.approval_status = 'SUSPENDED'
+            little_italy.is_approved = False
+            little_italy.is_accepting_orders = False
+            little_italy.status_reason = 'Hygiene inspection pending audit'
+            little_italy.save()
+
+        # Ensure others are APPROVED
+        for r in Restaurant.objects.exclude(name__in=['The Coastal Catch', 'Little Italy Trattoria']):
+            if r.approval_status != 'SUSPENDED':
+                r.approval_status = 'APPROVED'
+                r.is_approved = True
+                r.save()
+
+        # 15. Seed Live Orders in every status (including stuck and delayed)
+        r1 = seeded_riders[1]  # rider1
+        # Order 1: Stuck PLACED (> 3 mins)
+        stuck_order, _ = Order.objects.get_or_create(
+            address='12 Anna Salai, Chennai',
+            phone='9876543210',
+            restaurant=anjappar,
+            user=demo_cust,
+            status='PLACED',
+            defaults={
+                'dest_lat': Decimal('13.0450'),
+                'dest_lng': Decimal('80.2350'),
+                'subtotal': Decimal('450.00'),
+                'delivery_fee': Decimal('25.00'),
+                'tax': Decimal('22.50'),
+                'platform_fee': Decimal('5.00'),
+                'total': Decimal('502.50'),
+                'payment_method': 'COD',
+            }
+        )
+        Order.objects.filter(pk=stuck_order.pk).update(
+            created_at=now - timedelta(minutes=10),
+            updated_at=now - timedelta(minutes=10)
+        )
+
+        # Order 2: ACCEPTED
+        Order.objects.get_or_create(
+            address='25 Mount Road, Chennai',
+            phone='9876543210',
+            restaurant=anjappar,
+            user=demo_cust,
+            status='ACCEPTED',
+            defaults={
+                'dest_lat': Decimal('13.0420'),
+                'dest_lng': Decimal('80.2360'),
+                'subtotal': Decimal('380.00'),
+                'delivery_fee': Decimal('25.00'),
+                'tax': Decimal('19.00'),
+                'platform_fee': Decimal('5.00'),
+                'total': Decimal('429.00'),
+                'payment_method': 'UPI',
+                'payment_status': 'PAID',
+                'delivery_partner': r1,
+                'accepted_at': now - timedelta(minutes=5),
+            }
+        )
+
+        # Order 3: PREPARING
+        Order.objects.get_or_create(
+            address='44 G.N. Chetty Road, Chennai',
+            phone='9876543210',
+            restaurant=anjappar,
+            user=demo_cust,
+            status='PREPARING',
+            defaults={
+                'dest_lat': Decimal('13.0415'),
+                'dest_lng': Decimal('80.2345'),
+                'subtotal': Decimal('520.00'),
+                'delivery_fee': Decimal('25.00'),
+                'tax': Decimal('26.00'),
+                'platform_fee': Decimal('5.00'),
+                'total': Decimal('576.00'),
+                'payment_method': 'CARD',
+                'payment_status': 'PAID',
+                'delivery_partner': r1,
+                'prep_time_min': 20,
+            }
+        )
+
+        # Order 4: Stuck READY (no rider > 10m)
+        stuck_ready, _ = Order.objects.get_or_create(
+            address='88 Kodambakkam High Road, Chennai',
+            phone='9876543210',
+            restaurant=anjappar,
+            user=demo_cust,
+            status='READY',
+            defaults={
+                'dest_lat': Decimal('13.0480'),
+                'dest_lng': Decimal('80.2300'),
+                'subtotal': Decimal('320.00'),
+                'delivery_fee': Decimal('25.00'),
+                'tax': Decimal('16.00'),
+                'platform_fee': Decimal('5.00'),
+                'total': Decimal('366.00'),
+                'payment_method': 'COD',
+            }
+        )
+        Order.objects.filter(pk=stuck_ready.pk).update(
+            created_at=now - timedelta(minutes=25),
+            updated_at=now - timedelta(minutes=15)
+        )
+
+        # Order 5: Delayed OUT_FOR_DELIVERY (> ETA + 10m)
+        delayed_order, _ = Order.objects.get_or_create(
+            address='90 Cathedral Road, Chennai',
+            phone='9876543210',
+            restaurant=anjappar,
+            user=demo_cust,
+            status='OUT_FOR_DELIVERY',
+            defaults={
+                'dest_lat': Decimal('13.0460'),
+                'dest_lng': Decimal('80.2450'),
+                'subtotal': Decimal('600.00'),
+                'delivery_fee': Decimal('25.00'),
+                'tax': Decimal('30.00'),
+                'platform_fee': Decimal('5.00'),
+                'total': Decimal('660.00'),
+                'payment_method': 'UPI',
+                'payment_status': 'PAID',
+                'delivery_partner': r1,
+                'estimated_minutes': 25,
+                'partner_lat': Decimal('13.0440'),
+                'partner_lng': Decimal('80.2390'),
+            }
+        )
+        Order.objects.filter(pk=delayed_order.pk).update(
+            created_at=now - timedelta(minutes=85),
+            updated_at=now - timedelta(minutes=30)
+        )
+
+        # 16. Seed Sample Audit Trail
+        if not AuditLog.objects.exists():
+            AuditLog.objects.create(
+                actor=superadmin,
+                action='RESTAURANT_APPROVE',
+                target_type='Restaurant',
+                target_id=str(anjappar.id),
+                before={'approval_status': 'PENDING'},
+                after={'approval_status': 'APPROVED'},
+                reason='Initial platform onboarding approval',
+                ip='127.0.0.1',
+                user_agent='FoodZo SuperAdmin Dashboard/1.0'
+            )
+            AuditLog.objects.create(
+                actor=superadmin,
+                action='PLATFORM_SETTINGS_UPDATE',
+                target_type='PlatformSetting',
+                target_id='1',
+                before={'commission_percent': 12},
+                after={'commission_percent': 15},
+                reason='Standard platform commission adjustment',
+                ip='127.0.0.1',
+                user_agent='FoodZo SuperAdmin Dashboard/1.0'
+            )
+
+        # 17. Evaluate and trigger initial Admin Alerts
+        evaluate_admin_alerts()
+
+        self.stdout.write(self.style.SUCCESS('FoodZo Swiggy-style database successfully seeded with Super Admin & monitoring data!'))

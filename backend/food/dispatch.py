@@ -1,13 +1,15 @@
 from datetime import timedelta
 from django.utils import timezone
 from django.contrib.auth.models import User
-from .models import Order, DeliveryOffer, Notification
+from django.db import models
+from .models import Order, DeliveryOffer, Notification, PlatformSetting
+from .alert_engine import create_alert_if_not_exists
 from .utils import haversine
 
 
 def dispatch_order_wave(order, wave=1):
     """
-    Auto-dispatch order to online delivery partners in waves.
+    Auto-dispatch order to approved online delivery partners in waves.
     wave 1: nearest 3 riders (within 2-3km)
     wave 2: next nearest riders after 30 seconds
     wave 3: remaining online riders
@@ -15,20 +17,29 @@ def dispatch_order_wave(order, wave=1):
     if order.delivery_partner is not None:
         return {'status': 'ALREADY_ASSIGNED', 'offers_created': 0}
 
+    ps = PlatformSetting.get_settings()
+
     # Cancel previous wave pending offers
     DeliveryOffer.objects.filter(order=order, status='PENDING').update(status='EXPIRED')
 
-    # Find online riders
+    # Find online approved riders only
     riders = list(User.objects.filter(
         profile__role='DELIVERY',
-        profile__is_online=True
+        profile__is_online=True,
+    ).filter(
+        models.Q(rider_profile__isnull=True) | models.Q(rider_profile__approval_status='APPROVED')
     ).exclude(
         deliveries__status__in=['ACCEPTED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY']
-    ).select_related('profile'))
+    ).select_related('profile', 'rider_profile'))
 
     if not riders:
-        # Fallback to any online delivery partner
-        riders = list(User.objects.filter(profile__role='DELIVERY', profile__is_online=True).select_related('profile'))
+        # Fallback to any online approved delivery partner
+        riders = list(User.objects.filter(
+            profile__role='DELIVERY',
+            profile__is_online=True,
+        ).filter(
+            models.Q(rider_profile__isnull=True) | models.Q(rider_profile__approval_status='APPROVED')
+        ).select_related('profile', 'rider_profile'))
 
     if not riders:
         if order.restaurant.owner:
@@ -38,6 +49,13 @@ def dispatch_order_wave(order, wave=1):
                 body=f'No available riders online for Order #{order.id}. Expand radius, retry, or use manual dispatch.',
                 order=order
             )
+        create_alert_if_not_exists(
+            alert_type='NO_RIDER_FOUND',
+            severity='CRITICAL',
+            message=f"No approved online riders found for Order #{order.id} at {order.restaurant.name}.",
+            order=order,
+            restaurant=order.restaurant
+        )
         return {'status': 'NO_RIDER_FOUND', 'wave': wave, 'offers_created': 0}
 
     # Sort riders by proximity to restaurant
@@ -67,9 +85,17 @@ def dispatch_order_wave(order, wave=1):
                 body=f'All 3 dispatch waves completed without an acceptance for Order #{order.id}. Options: Expand search, Retry, or Manual search.',
                 order=order
             )
+        create_alert_if_not_exists(
+            alert_type='NO_RIDER_FOUND',
+            severity='CRITICAL',
+            message=f"All 3 dispatch waves completed without acceptance for Order #{order.id}.",
+            order=order,
+            restaurant=order.restaurant
+        )
         return {'status': 'NO_RIDER_FOUND', 'wave': wave, 'offers_created': 0}
 
-    expires_at = timezone.now() + timedelta(seconds=30)
+    expiry_seconds = getattr(ps, 'offer_expiry_seconds', 30) or 30
+    expires_at = timezone.now() + timedelta(seconds=expiry_seconds)
     offers = []
     for r in target_riders:
         offer = DeliveryOffer.objects.create(

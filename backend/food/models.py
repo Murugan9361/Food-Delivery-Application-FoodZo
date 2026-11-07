@@ -11,6 +11,7 @@ class UserProfile(models.Model):
         ('DELIVERY', 'Delivery Partner'),
         ('RESTAURANT_OWNER', 'Restaurant Owner'),
         ('ADMIN', 'Admin'),
+        ('SUPER_ADMIN', 'Super Admin'),
     ]
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='CUSTOMER')
@@ -45,9 +46,19 @@ class Restaurant(models.Model):
     banner = models.ImageField(upload_to='restaurant_banners/', null=True, blank=True)
     lat = models.DecimalField(max_digits=9, decimal_places=6)
     lng = models.DecimalField(max_digits=9, decimal_places=6)
+    APPROVAL_STATUS_CHOICES = [
+        ('PENDING', 'Pending'),
+        ('APPROVED', 'Approved'),
+        ('REJECTED', 'Rejected'),
+        ('SUSPENDED', 'Suspended'),
+    ]
     is_open = models.BooleanField(default=True)
     is_pure_veg = models.BooleanField(default=False)
     is_approved = models.BooleanField(default=False)
+    approval_status = models.CharField(max_length=20, choices=APPROVAL_STATUS_CHOICES, default='PENDING', db_index=True)
+    status_reason = models.TextField(blank=True)
+    status_changed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='restaurant_status_changes')
+    status_changed_at = models.DateTimeField(null=True, blank=True)
     is_accepting_orders = models.BooleanField(default=True)
     avg_rating = models.DecimalField(max_digits=2, decimal_places=1, default=4.2, db_index=True)
     rating_count = models.PositiveIntegerField(default=0)
@@ -115,6 +126,15 @@ class Restaurant(models.Model):
                 slug = f"{base}-{n}"
                 n += 1
             self.slug = slug
+        if self.approval_status == 'APPROVED':
+            self.is_approved = True
+        elif self.approval_status in ['REJECTED', 'SUSPENDED']:
+            self.is_approved = False
+        elif self.is_approved:
+            self.approval_status = 'APPROVED'
+        else:
+            self.is_approved = False
+            self.approval_status = 'PENDING'
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -124,6 +144,7 @@ class Restaurant(models.Model):
         indexes = [
             models.Index(fields=['lat']),
             models.Index(fields=['lng']),
+            models.Index(fields=['approval_status']),
         ]
 
 
@@ -361,6 +382,13 @@ class Order(models.Model):
     customer_live_lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     customer_location_updated_at = models.DateTimeField(null=True, blank=True)
     delivery_otp = models.CharField(max_length=6, blank=True)
+    otp_hash = models.CharField(max_length=128, blank=True)
+    otp_expires_at = models.DateTimeField(null=True, blank=True)
+    otp_attempts = models.PositiveSmallIntegerField(default=0)
+    otp_locked_until = models.DateTimeField(null=True, blank=True)
+    otp_used_at = models.DateTimeField(null=True, blank=True)
+    otp_regenerate_count = models.PositiveSmallIntegerField(default=0)
+    otp_bypassed = models.BooleanField(default=False)
     is_manual_location = models.BooleanField(default=False)
     customer_location_source = models.CharField(max_length=10, default='GPS')
     rider_location_source = models.CharField(max_length=10, default='GPS')
@@ -421,6 +449,8 @@ class Review(models.Model):
     comment = models.TextField(blank=True)
     owner_reply = models.TextField(blank=True)
     replied_at = models.DateTimeField(null=True, blank=True)
+    is_hidden = models.BooleanField(default=False, db_index=True)
+    hidden_reason = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -456,10 +486,13 @@ class SupportTicket(models.Model):
     ]
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='tickets')
     order = models.ForeignKey(Order, on_delete=models.SET_NULL, null=True, blank=True)
+    assigned_to = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='assigned_tickets')
     issue_type = models.CharField(max_length=20, choices=ISSUE_TYPES, default='OTHER')
     message = models.TextField()
+    admin_reply = models.TextField(blank=True)
     status = models.CharField(max_length=15, choices=STATUS_CHOICES, default='OPEN')
     created_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return f"Ticket #{self.id} - {self.issue_type}"
@@ -485,4 +518,195 @@ class DeliveryOffer(models.Model):
 
     def __str__(self):
         return f"Offer Order #{self.order_id} -> {self.rider.username} ({self.status})"
+
+
+class RiderProfile(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='rider_profile')
+    approval_status = models.CharField(max_length=20, choices=Restaurant.APPROVAL_STATUS_CHOICES, default='APPROVED', db_index=True)
+    status_reason = models.TextField(blank=True)
+    vehicle_type = models.CharField(max_length=50, blank=True, default='Bike')
+    vehicle_number = models.CharField(max_length=50, blank=True)
+    id_proof_url = models.URLField(blank=True)
+    joined_at = models.DateTimeField(auto_now_add=True)
+    status_changed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='rider_status_changes')
+    status_changed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['approval_status']),
+        ]
+
+    def __str__(self):
+        return f"Rider {self.user.username} ({self.approval_status})"
+
+
+class CustomerProfile(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='customer_profile')
+    is_blocked = models.BooleanField(default=False, db_index=True)
+    blocked_reason = models.TextField(blank=True)
+
+    def __str__(self):
+        return f"Customer {self.user.username} (Blocked: {self.is_blocked})"
+
+
+class AuditLog(models.Model):
+    actor = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='audit_logs')
+    action = models.CharField(max_length=100)
+    target_type = models.CharField(max_length=100)
+    target_id = models.CharField(max_length=100, blank=True)
+    before = models.JSONField(default=dict, blank=True)
+    after = models.JSONField(default=dict, blank=True)
+    reason = models.TextField(blank=True)
+    ip = models.CharField(max_length=45, blank=True)
+    user_agent = models.TextField(blank=True)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['created_at']),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise PermissionError("AuditLog records are immutable and cannot be updated.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise PermissionError("AuditLog records are immutable and cannot be deleted.")
+
+    def __str__(self):
+        return f"[{self.created_at}] {self.actor} - {self.action} on {self.target_type}#{self.target_id}"
+
+
+class AdminAlert(models.Model):
+    TYPE_CHOICES = [
+        ('NO_RIDER_FOUND', 'No Rider Found'),
+        ('STUCK_ORDER', 'Stuck Order'),
+        ('RIDER_OFFLINE_ACTIVE_ORDER', 'Rider Offline with Active Order'),
+        ('RESTAURANT_NOT_ACCEPTING', 'Restaurant Not Accepting'),
+        ('ORDER_DELAYED', 'Order Delayed'),
+        ('RESTAURANT_PENDING', 'Restaurant Pending Approval'),
+        ('RIDER_PENDING', 'Rider Pending Approval'),
+    ]
+    SEVERITY_CHOICES = [
+        ('INFO', 'Info'),
+        ('WARN', 'Warning'),
+        ('CRITICAL', 'Critical'),
+    ]
+    STATUS_CHOICES = [
+        ('OPEN', 'Open'),
+        ('ACKNOWLEDGED', 'Acknowledged'),
+        ('RESOLVED', 'Resolved'),
+    ]
+    type = models.CharField(max_length=50, choices=TYPE_CHOICES)
+    severity = models.CharField(max_length=20, choices=SEVERITY_CHOICES, default='WARN', db_index=True)
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, null=True, blank=True, related_name='admin_alerts')
+    restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, null=True, blank=True, related_name='admin_alerts')
+    rider = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='admin_alerts')
+    message = models.TextField()
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='OPEN', db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    acknowledged_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='acknowledged_alerts')
+    resolved_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='resolved_alerts')
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['status']),
+            models.Index(fields=['severity']),
+        ]
+
+    def __str__(self):
+        return f"[{self.severity}] {self.type} - {self.status}"
+
+
+class Payout(models.Model):
+    PAYEE_TYPE_CHOICES = [
+        ('RESTAURANT', 'Restaurant'),
+        ('RIDER', 'Rider'),
+    ]
+    STATUS_CHOICES = [
+        ('PENDING', 'Pending'),
+        ('PAID', 'Paid'),
+    ]
+    payee_type = models.CharField(max_length=20, choices=PAYEE_TYPE_CHOICES)
+    restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, null=True, blank=True, related_name='payouts')
+    rider = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='rider_payouts')
+    period_start = models.DateField()
+    period_end = models.DateField()
+    gross = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    commission = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    net = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING', db_index=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    reference = models.CharField(max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        target = self.restaurant.name if self.restaurant else (self.rider.username if self.rider else 'Unknown')
+        return f"Payout #{self.id} to {target} (₹{self.net} - {self.status})"
+
+
+class PlatformSetting(models.Model):
+    delivery_fee_base = models.DecimalField(max_digits=6, decimal_places=2, default=30.00)
+    delivery_fee_per_km = models.DecimalField(max_digits=6, decimal_places=2, default=5.00)
+    delivery_fee_cap = models.DecimalField(max_digits=6, decimal_places=2, default=150.00)
+    free_delivery_above = models.DecimalField(max_digits=8, decimal_places=2, default=500.00)
+    platform_fee = models.DecimalField(max_digits=6, decimal_places=2, default=5.00)
+    tax_percent = models.DecimalField(max_digits=5, decimal_places=2, default=5.00)
+    default_commission_percent = models.DecimalField(max_digits=5, decimal_places=2, default=15.00)
+    default_dispatch_radius_km = models.DecimalField(max_digits=5, decimal_places=2, default=5.00)
+    offer_expiry_seconds = models.PositiveIntegerField(default=30)
+    auto_cancel_minutes = models.PositiveIntegerField(default=5)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @classmethod
+    def get_settings(cls):
+        obj, _ = cls.objects.get_or_create(id=1)
+        return obj
+
+    def __str__(self):
+        return f"Platform Settings (Platform Fee: ₹{self.platform_fee}, Comm: {self.default_commission_percent}%)"
+
+
+class Announcement(models.Model):
+    AUDIENCE_CHOICES = [
+        ('OWNERS', 'Restaurant Owners'),
+        ('RIDERS', 'Delivery Partners'),
+        ('CUSTOMERS', 'Customers'),
+        ('ALL', 'All Users'),
+    ]
+    title = models.CharField(max_length=200)
+    body = models.TextField()
+    audience = models.CharField(max_length=20, choices=AUDIENCE_CHOICES, default='ALL')
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Announcement: {self.title} ({self.audience})"
+
+
+class RiderLocationHistory(models.Model):
+    rider = models.ForeignKey(User, on_delete=models.CASCADE, related_name='location_history')
+    lat = models.DecimalField(max_digits=9, decimal_places=6)
+    lng = models.DecimalField(max_digits=9, decimal_places=6)
+    heading = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['rider', 'created_at']),
+        ]
+
+    def __str__(self):
+        return f"Rider {self.rider.username} at ({self.lat}, {self.lng}) on {self.created_at}"
 

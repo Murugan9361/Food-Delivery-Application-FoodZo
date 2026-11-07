@@ -45,9 +45,14 @@ describe('Owner Layout & Navigation (Frontend)', () => {
       </MemoryRouter>
     )
 
+    // Category section headers matching sidebar design
+    expect(screen.getAllByText(/operations/i)[0]).toBeInTheDocument()
+    expect(screen.getAllByText(/growth & finance/i)[0]).toBeInTheDocument()
+    expect(screen.getAllByText(/configuration/i)[0]).toBeInTheDocument()
+
     expect(screen.getByText(/overview/i)).toBeInTheDocument()
-    expect(screen.getByText(/menu catalog/i)).toBeInTheDocument()
     expect(screen.getByText(/live orders/i)).toBeInTheDocument()
+    expect(screen.getByText(/menu catalog/i)).toBeInTheDocument()
     expect(screen.getByText(/coupons & offers/i)).toBeInTheDocument()
     expect(screen.getByText(/customer reviews/i)).toBeInTheDocument()
     expect(screen.getByText(/analytics/i)).toBeInTheDocument()

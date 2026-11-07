@@ -494,6 +494,12 @@ class OrderCreateView(APIView):
 
     def post(self, request):
         check_auto_cancel_orders()
+
+        # Check blocked customer (TC370)
+        if hasattr(request.user, 'customer_profile') and request.user.customer_profile.is_blocked:
+            reason = request.user.customer_profile.blocked_reason or 'Contact support for details.'
+            return Response({'detail': f'Your account has been blocked: {reason}'}, status=status.HTTP_403_FORBIDDEN)
+
         serializer = OrderCreateSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -637,16 +643,19 @@ class OrderCreateView(APIView):
                     'detail': f'Minimum order amount for {restaurant.name} is ₹{restaurant.min_order}.'
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            # Compute Delivery Fee: 20 + 6 per km (max 80); free if subtotal >= 499
-            if subtotal >= Decimal('499.00'):
+            # Compute Delivery Fee from PlatformSetting (TC378)
+            from ..models import PlatformSetting
+            ps = PlatformSetting.get_settings()
+
+            if subtotal >= ps.free_delivery_above:
                 delivery_fee = Decimal('0.00')
             else:
-                raw_fee = Decimal('20.00') + (Decimal(str(dist_km)) * Decimal('6.00'))
-                delivery_fee = min(Decimal('80.00'), max(Decimal('25.00'), round(raw_fee, 2)))
+                raw_fee = ps.delivery_fee_base + (Decimal(str(dist_km)) * ps.delivery_fee_per_km)
+                delivery_fee = min(ps.delivery_fee_cap, max(ps.delivery_fee_base, round(raw_fee, 2)))
 
-            # Tax: 5% of subtotal; platform_fee: 5
-            tax = round(subtotal * Decimal('0.05'), 2)
-            platform_fee = Decimal('5.00')
+            # Tax and platform fee from PlatformSetting
+            tax = round(subtotal * (ps.tax_percent / Decimal('100.00')), 2)
+            platform_fee = ps.platform_fee
             tip = Decimal(str(data.get('tip', 0)))
 
             # Packaging Charge
@@ -829,7 +838,7 @@ class OrderDetailView(APIView):
             ).prefetch_related('items__menu_item', 'events', 'review').get(pk=pk, user=request.user)
         except Order.DoesNotExist:
             return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
-        return Response(OrderSerializer(order).data)
+        return Response(OrderSerializer(order, context={'request': request}).data)
 
 
 class OrderCancelView(APIView):
@@ -1129,3 +1138,40 @@ class SupportTicketView(APIView):
             ticket = s.save(user=request.user)
             return Response(SupportTicketSerializer(ticket).data, status=status.HTTP_201_CREATED)
         return Response(s.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class OrderOTPRegenerateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        from ..models import Order
+        from django.shortcuts import get_object_or_404
+        from ..otp_utils import generate_and_set_order_otp
+        from ..throttling import RegenerateOTPThrottle
+
+        # Enforce throttling
+        throttle = RegenerateOTPThrottle()
+        if not throttle.allow_request(request, self):
+            return Response({'detail': 'Request was throttled. Please wait before regenerating OTP.'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+        order = get_object_or_404(Order, pk=pk)
+        if order.user_id != request.user.id:
+            return Response({'detail': 'You can only regenerate OTP for your own orders.'}, status=status.HTTP_403_FORBIDDEN)
+
+        if order.status != 'OUT_FOR_DELIVERY':
+            return Response({'detail': f'Cannot regenerate OTP when order is in {order.status} status.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if order.otp_regenerate_count >= 3:
+            return Response({'detail': 'Maximum OTP regenerations reached for this order. Limit is 3.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        new_otp = generate_and_set_order_otp(order)
+        order.otp_regenerate_count += 1
+        order.save(update_fields=['otp_regenerate_count'])
+
+        return Response({
+            'delivery_otp': new_otp,
+            'otp_regenerate_count': order.otp_regenerate_count,
+            'remaining_regenerations': max(0, 3 - order.otp_regenerate_count),
+            'message': 'New delivery OTP generated successfully. Share with your delivery rider upon arrival.'
+        })
+

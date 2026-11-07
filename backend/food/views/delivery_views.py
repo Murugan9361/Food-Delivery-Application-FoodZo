@@ -8,11 +8,77 @@ from django.conf import settings
 from datetime import timedelta
 from decimal import Decimal
 
-from ..models import Order, OrderEvent, DeliveryOffer, Notification
+from ..models import Order, OrderEvent, DeliveryOffer, Notification, Payout
 from ..serializers import DeliveryOrderSerializer
 from ..permissions import IsDeliveryPartner
 from ..utils import validate_coordinates, haversine
 from ..dispatch import cancel_pending_offers_on_offline
+from ..otp_utils import generate_and_set_order_otp, verify_delivery_otp
+from ..throttling import DeliverRateThrottle
+
+
+def complete_order_delivery(order, rider_user=None, is_otp_bypassed=False):
+    """
+    Central helper for completing order delivery.
+    Clears live locations, records events, creates Payout rows, and sends notifications.
+    """
+    now = timezone.now()
+    order.status = 'DELIVERED'
+    order.delivered_at = now
+    order.customer_live_lat = None
+    order.customer_live_lng = None
+    order.customer_location_updated_at = None
+    order.partner_lat = None
+    order.partner_lng = None
+    order.location_updated_at = None
+    order.otp_bypassed = is_otp_bypassed
+
+    if order.payment_method == 'COD':
+        order.payment_status = 'PAID'
+
+    order.save()
+
+    OrderEvent.objects.create(order=order, status='DELIVERED')
+
+    # TC444: Create rider Payout row if rider assigned
+    if order.delivery_partner and order.rider_payout > 0:
+        period_start = now.date()
+        period_end = period_start + timedelta(days=7)
+        Payout.objects.get_or_create(
+            payee_type='RIDER',
+            rider=order.delivery_partner,
+            period_start=period_start,
+            period_end=period_end,
+            defaults={
+                'gross': order.rider_payout,
+                'commission': Decimal('0.00'),
+                'net': order.rider_payout,
+                'status': 'PENDING',
+            }
+        )
+
+    # Notifications
+    Notification.objects.create(
+        user=order.user,
+        title='Order Delivered! 🎉',
+        body=f'Order #{order.id} has been delivered. Enjoy your meal!',
+        order=order,
+    )
+    if order.restaurant.owner:
+        Notification.objects.create(
+            user=order.restaurant.owner,
+            title='Order Delivered',
+            body=f'Order #{order.id} was successfully delivered by {rider_user.username if rider_user else "Admin"}.',
+            order=order,
+        )
+    if rider_user:
+        Notification.objects.create(
+            user=rider_user,
+            title='Delivery Completed! 💰',
+            body=f'You completed order #{order.id}. Earnings credited: ₹{order.rider_payout}.',
+            order=order,
+        )
+
 
 
 class LocationThrottle(UserRateThrottle):
@@ -185,79 +251,102 @@ class DeliveryStatusView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        # TC281: Rider taps Picked up: OUT_FOR_DELIVERY, OTP shown to customer
+        # TC281 & TC430: Rider taps Picked up: OUT_FOR_DELIVERY, 4-digit OTP generated
         if new_status == 'OUT_FOR_DELIVERY':
+            generate_and_set_order_otp(order)
             Notification.objects.create(
                 user=order.user,
                 title='Order Out for Delivery! 🛵',
-                body=f'Your order #{order.id} is picked up by {request.user.username}. Share OTP {order.delivery_otp} on arrival.',
+                body=f'Your order #{order.id} is picked up by {request.user.username}. Share OTP on arrival.',
                 order=order,
             )
+            order.status = 'OUT_FOR_DELIVERY'
+            order.save(update_fields=['status'])
+            OrderEvent.objects.create(order=order, status='OUT_FOR_DELIVERY')
+            full_order = Order.objects.select_related('restaurant', 'delivery_partner', 'user').prefetch_related('items__menu_item').get(pk=pk)
+            return Response(DeliveryOrderSerializer(full_order, context={'request': request}).data)
 
-        # Proximity enforcement or OTP verification for DELIVERED (TC286, TC287, TC308)
+        # Proximity enforcement and OTP verification for DELIVERED (TC433-TC446)
         if new_status == 'DELIVERED':
-            provided_otp = str(request.data.get('delivery_otp', '')).strip()
+            candidate_otp = str(request.data.get('delivery_otp') or request.data.get('otp') or '').strip()
+            mode = request.data.get('mode', 'GPS')
 
-            if provided_otp:
-                if order.delivery_otp and provided_otp != order.delivery_otp:
-                    return Response({
-                        'detail': 'Invalid or wrong 4-digit Delivery OTP.'
-                    }, status=status.HTTP_400_BAD_REQUEST)
-            else:
-                # GPS proximity check (TC308)
-                if order.partner_lat is not None and order.partner_lng is not None:
-                    dist = haversine(float(order.partner_lat), float(order.partner_lng), float(order.dest_lat), float(order.dest_lng))
+            # GPS mode proximity check (TC445)
+            if mode == 'GPS' and not order.is_manual_location:
+                lat = request.data.get('lat') or order.partner_lat
+                lng = request.data.get('lng') or order.partner_lng
+                if lat is not None and lng is not None and order.dest_lat is not None and order.dest_lng is not None:
+                    dist = haversine(float(lat), float(lng), float(order.dest_lat), float(order.dest_lng))
                     if dist > 150:
                         return Response({
-                            'detail': f'You are {int(dist)}m away from destination. Must be within 150m to mark delivered, or enter customer 4-digit OTP.'
+                            'detail': f'You are {int(dist)}m away from destination. Must be within 150m to mark delivered in GPS mode.'
                         }, status=status.HTTP_400_BAD_REQUEST)
-                else:
-                    return Response({
-                        'detail': 'Rider GPS location unknown. Please share location or enter customer 4-digit OTP.'
-                    }, status=status.HTTP_400_BAD_REQUEST)
 
-        update_fields = ['status']
+            # OTP verification
+            is_valid, err_msg, http_code = verify_delivery_otp(order, candidate_otp)
+            if not is_valid:
+                return Response({'detail': err_msg}, status=http_code)
+
+            complete_order_delivery(order, request.user)
+            full_order = Order.objects.select_related('restaurant', 'delivery_partner', 'user').prefetch_related('items__menu_item').get(pk=pk)
+            return Response(DeliveryOrderSerializer(full_order, context={'request': request}).data)
+
         order.status = new_status
+        order.save(update_fields=['status'])
         OrderEvent.objects.create(order=order, status=new_status)
-
-        if new_status == 'DELIVERED':
-            # TC288: Live locations cleared: customer and rider live fields are empty
-            order.delivered_at = timezone.now()
-            order.customer_live_lat = None
-            order.customer_live_lng = None
-            order.customer_location_updated_at = None
-            order.partner_lat = None
-            order.partner_lng = None
-            order.location_updated_at = None
-
-            if order.payment_method == 'COD':
-                order.payment_status = 'PAID'
-                update_fields.append('payment_status')
-
-            update_fields += [
-                'delivered_at',
-                'customer_live_lat', 'customer_live_lng', 'customer_location_updated_at',
-                'partner_lat', 'partner_lng', 'location_updated_at',
-            ]
-
-            # TC293: Notification history on DELIVERED
-            Notification.objects.create(
-                user=order.user,
-                title='Order Delivered! 🎉',
-                body=f'Order #{order.id} has been delivered. Enjoy your meal!',
-                order=order,
-            )
-            if order.restaurant.owner:
-                Notification.objects.create(
-                    user=order.restaurant.owner,
-                    title='Order Delivered',
-                    body=f'Order #{order.id} was successfully delivered by {request.user.username}.',
-                    order=order,
-                )
-
-        order.save(update_fields=update_fields)
         full_order = Order.objects.select_related('restaurant', 'delivery_partner', 'user').prefetch_related('items__menu_item').get(pk=pk)
         return Response(DeliveryOrderSerializer(full_order, context={'request': request}).data)
+
+
+class OrderDeliverView(APIView):
+    """
+    POST /api/delivery/orders/<pk>/deliver/ {otp, lat, lng, mode}
+    Rider endpoint to complete delivery with 4-digit OTP and GPS proximity check.
+    """
+    permission_classes = [IsDeliveryPartner]
+
+    def post(self, request, pk):
+        throttle = DeliverRateThrottle()
+        if not throttle.allow_request(request, self):
+            return Response({'detail': 'Delivery attempts throttled. Please wait a moment.'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+        try:
+            order = Order.objects.select_related('restaurant', 'user', 'delivery_partner').get(pk=pk)
+        except Order.DoesNotExist:
+            return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if order.delivery_partner != request.user:
+            return Response({'detail': 'This order is not assigned to you.'}, status=status.HTTP_403_FORBIDDEN)
+
+        if order.status != 'OUT_FOR_DELIVERY':
+            return Response({'detail': f'Cannot deliver order in {order.status} status. Must be OUT_FOR_DELIVERY.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        mode = request.data.get('mode', 'GPS')
+        candidate_otp = str(request.data.get('otp') or request.data.get('delivery_otp') or '').strip()
+
+        # Proximity enforcement in GPS mode (TC445)
+        if mode == 'GPS' and not order.is_manual_location:
+            lat = request.data.get('lat') or order.partner_lat
+            lng = request.data.get('lng') or order.partner_lng
+            if lat is not None and lng is not None and order.dest_lat is not None and order.dest_lng is not None:
+                dist = haversine(float(lat), float(lng), float(order.dest_lat), float(order.dest_lng))
+                if dist > 150:
+                    return Response({
+                        'detail': f'You are {int(dist)}m away from destination. Must be within 150m to mark delivered in GPS mode.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Constant-time OTP verification (TC433, TC434, TC435, TC436, TC437, TC438)
+        is_valid, err_msg, http_code = verify_delivery_otp(order, candidate_otp)
+        if not is_valid:
+            return Response({'detail': err_msg}, status=http_code)
+
+        complete_order_delivery(order, request.user)
+        return Response({
+            'status': 'DELIVERED',
+            'message': f'Order #{order.id} delivered successfully!',
+            'order_id': order.id
+        })
+
 
 
 class DeliveryLocationView(APIView):
@@ -296,6 +385,20 @@ class DeliveryLocationView(APIView):
             profile.current_lng = lng
             profile.last_location_time = timezone.now()
             profile.save(update_fields=['current_lat', 'current_lng', 'last_location_time'])
+
+        # Record RiderLocationHistory for trail (TC354)
+        heading_val = 0
+        try:
+            heading_val = float(request.data.get('heading', 0))
+        except (TypeError, ValueError):
+            heading_val = 0
+        from ..models import RiderLocationHistory
+        RiderLocationHistory.objects.create(
+            rider=request.user,
+            lat=lat,
+            lng=lng,
+            heading=heading_val
+        )
 
         dist_to_resto = haversine(lat, lng, float(order.restaurant.lat), float(order.restaurant.lng))
         dist_to_cust = haversine(lat, lng, float(order.dest_lat), float(order.dest_lng))
