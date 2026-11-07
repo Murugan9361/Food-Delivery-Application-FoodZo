@@ -142,6 +142,8 @@ export default function OwnerSettings({ onUpdateProfile }) {
       formData.append('prep_time_min', Number(profile.prep_time_min || 20));
       formData.append('delivery_radius_km', Number(profile.delivery_radius_km || 7));
       formData.append('packaging_charge', Number(profile.packaging_charge || 0));
+      formData.append('image_url', profile.image_url || '');
+      formData.append('banner_url', profile.banner_url || '');
       formData.append('opening_hours', JSON.stringify(openingHours));
       formData.append('holiday_dates', JSON.stringify(holidayDates));
 
@@ -542,8 +544,38 @@ export default function OwnerSettings({ onUpdateProfile }) {
               <div>
                 <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: 0 }}>Branding Images & Banners</h3>
                 <p style={{ color: 'var(--muted)', fontSize: '0.8rem', margin: '0.2rem 0 0' }}>
-                  Uploaded images are automatically converted to optimized WebP format (Max file size: 2 MB).
+                  Provide direct HTTP/HTTPS image URLs or upload brand assets (URL is preferred and works across all devices).
                 </p>
+              </div>
+
+              {/* Image URL Input */}
+              <div>
+                <label style={{ fontSize: '0.82rem', fontWeight: 700, display: 'block', marginBottom: '0.4rem' }}>
+                  Restaurant Logo / Avatar Image URL (HTTP/HTTPS only)
+                </label>
+                <Input
+                  placeholder="https://images.unsplash.com/..."
+                  value={profile.image_url || ''}
+                  onChange={(e) => {
+                    setProfile({ ...profile, image_url: e.target.value });
+                    setIsDirty(true);
+                  }}
+                />
+              </div>
+
+              {/* Banner URL Input */}
+              <div>
+                <label style={{ fontSize: '0.82rem', fontWeight: 700, display: 'block', marginBottom: '0.4rem' }}>
+                  Store Banner Cover URL (HTTP/HTTPS only)
+                </label>
+                <Input
+                  placeholder="https://images.unsplash.com/..."
+                  value={profile.banner_url || ''}
+                  onChange={(e) => {
+                    setProfile({ ...profile, banner_url: e.target.value });
+                    setIsDirty(true);
+                  }}
+                />
               </div>
 
               {/* Logo Upload */}

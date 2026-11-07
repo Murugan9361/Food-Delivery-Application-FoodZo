@@ -15,7 +15,8 @@ from food.views.customer_views import (
 from food.views.delivery_views import (
     DeliveryOnlineToggleView, AvailableOrdersView, AcceptOrderView,
     DeliveryMyOrdersView, DeliveryStatusView, DeliveryLocationView,
-    DeliveryEarningsView, DeliveryOffersView, OrderDeliverView
+    DeliveryEarningsView, DeliveryOffersView, OrderDeliverView,
+    RiderOrderCancelView
 )
 from food.views.owner_views import (
     OwnerRestaurantView, OwnerRestaurantStatusView, OwnerToggleOpenView,
@@ -47,7 +48,11 @@ from food.views.superadmin_views import (
     SuperAdminAnnouncementView, SuperAdminSupportTicketView,
     SuperAdminAlertListView, SuperAdminAlertAcknowledgeView, SuperAdminAlertResolveView,
     SuperAdminAuditLogView, SuperAdminExportOrdersView, SuperAdminExportPayoutsView,
-    SuperAdminExportAuditView, SuperAdminUserRoleView, SuperAdminDeleteAdminView
+    SuperAdminExportAuditView, SuperAdminUserRoleView, SuperAdminDeleteAdminView,
+    SuperAdminRestaurantCategoryListView, SuperAdminRestaurantCategoryDetailView,
+    SuperAdminRestaurantItemListView, SuperAdminRestaurantItemDetailView,
+    SuperAdminRestaurantItemToggleView, SuperAdminNearbyRidersView,
+    SuperAdminRevealRiderPhoneView
 )
 
 urlpatterns = [
@@ -105,6 +110,7 @@ urlpatterns = [
     path('delivery/orders/<int:pk>/accept/', AcceptOrderView.as_view(), name='delivery-accept'),
     path('delivery/my-orders/', DeliveryMyOrdersView.as_view(), name='delivery-my-orders'),
     path('delivery/orders/<int:pk>/status/', DeliveryStatusView.as_view(), name='delivery-status'),
+    path('delivery/orders/<int:pk>/cancel/', RiderOrderCancelView.as_view(), name='delivery-cancel'),
     path('delivery/orders/<int:pk>/deliver/', OrderDeliverView.as_view(), name='delivery-deliver'),
     path('delivery/orders/<int:pk>/location/', DeliveryLocationView.as_view(), name='delivery-location'),
     path('delivery/earnings/', DeliveryEarningsView.as_view(), name='delivery-earnings'),
@@ -151,6 +157,12 @@ urlpatterns = [
     path('superadmin/restaurants/<int:pk>/force-close/', SuperAdminRestaurantForceCloseView.as_view(), name='superadmin-restaurant-force-close'),
     path('superadmin/restaurants/<int:pk>/force-open/', SuperAdminRestaurantForceOpenView.as_view(), name='superadmin-restaurant-force-open'),
     path('superadmin/restaurants/<int:pk>/commission/', SuperAdminRestaurantCommissionView.as_view(), name='superadmin-restaurant-commission'),
+    path('superadmin/restaurants/<int:restaurant_pk>/nearby-riders/', SuperAdminNearbyRidersView.as_view(), name='superadmin-restaurant-nearby-riders'),
+    path('superadmin/restaurants/<int:restaurant_id>/categories/', SuperAdminRestaurantCategoryListView.as_view(), name='superadmin-restaurant-categories'),
+    path('superadmin/restaurants/<int:restaurant_id>/categories/<int:pk>/', SuperAdminRestaurantCategoryDetailView.as_view(), name='superadmin-restaurant-category-detail'),
+    path('superadmin/restaurants/<int:restaurant_id>/items/', SuperAdminRestaurantItemListView.as_view(), name='superadmin-restaurant-items'),
+    path('superadmin/restaurants/<int:restaurant_id>/items/<int:pk>/', SuperAdminRestaurantItemDetailView.as_view(), name='superadmin-restaurant-item-detail'),
+    path('superadmin/restaurants/<int:restaurant_id>/items/<int:pk>/toggle/', SuperAdminRestaurantItemToggleView.as_view(), name='superadmin-restaurant-item-toggle'),
 
     # Riders
     path('superadmin/riders/', SuperAdminRiderListView.as_view(), name='superadmin-riders'),
@@ -170,6 +182,7 @@ urlpatterns = [
     path('superadmin/orders/<int:pk>/force-status/', SuperAdminOrderForceStatusView.as_view(), name='superadmin-order-force-status'),
     path('superadmin/orders/<int:pk>/force-complete/', SuperAdminOrderForceCompleteView.as_view(), name='superadmin-order-force-complete'),
     path('superadmin/orders/<int:pk>/dispatch/', SuperAdminOrderDispatchView.as_view(), name='superadmin-order-dispatch'),
+    path('superadmin/orders/<int:pk>/nearby-riders/', SuperAdminNearbyRidersView.as_view(), name='superadmin-order-nearby-riders'),
 
     # Customers
     path('superadmin/customers/', SuperAdminCustomerListView.as_view(), name='superadmin-customers'),

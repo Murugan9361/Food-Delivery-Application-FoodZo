@@ -12,9 +12,10 @@ from ..models import Order, OrderEvent, DeliveryOffer, Notification, Payout
 from ..serializers import DeliveryOrderSerializer
 from ..permissions import IsDeliveryPartner
 from ..utils import validate_coordinates, haversine
-from ..dispatch import cancel_pending_offers_on_offline
+from ..dispatch import cancel_pending_offers_on_offline, dispatch_order
 from ..otp_utils import generate_and_set_order_otp, verify_delivery_otp
 from ..throttling import DeliverRateThrottle
+from ..alert_engine import create_alert_if_not_exists
 
 
 def complete_order_delivery(order, rider_user=None, is_otp_bypassed=False):
@@ -296,6 +297,69 @@ class DeliveryStatusView(APIView):
         OrderEvent.objects.create(order=order, status=new_status)
         full_order = Order.objects.select_related('restaurant', 'delivery_partner', 'user').prefetch_related('items__menu_item').get(pk=pk)
         return Response(DeliveryOrderSerializer(full_order, context={'request': request}).data)
+
+
+class RiderOrderCancelView(APIView):
+    """
+    POST /api/delivery/orders/<pk>/cancel/ {reason}
+    Rider cancels accepted order BEFORE pickup (TC476, TC477, TC478).
+    Reverts to READY, closes assignment/offers, increments cancellation count,
+    creates alerts, and restarts dispatch excluding this rider.
+    """
+    permission_classes = [IsDeliveryPartner]
+
+    def post(self, request, pk):
+        reason = request.data.get('reason', '').strip()
+        if not reason:
+            return Response({'detail': 'Cancellation reason is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            order = Order.objects.select_related('restaurant', 'delivery_partner').get(pk=pk)
+        except Order.DoesNotExist:
+            return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if order.delivery_partner != request.user:
+            return Response({'detail': 'You are not assigned to this order.'}, status=status.HTTP_403_FORBIDDEN)
+
+        # Before pickup check: cannot cancel if already OUT_FOR_DELIVERY or DELIVERED
+        if order.status in ['OUT_FOR_DELIVERY', 'DELIVERED']:
+            return Response({'detail': f'Cannot cancel order after pickup (current status: {order.status}).'}, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            order.delivery_partner = None
+            order.partner_lat = None
+            order.partner_lng = None
+            order.location_updated_at = None
+            order.status = 'READY'
+            order.save()
+
+            DeliveryOffer.objects.filter(order=order, rider=request.user).update(status='CANCELLED')
+
+            if hasattr(request.user, 'rider_profile'):
+                rp = request.user.rider_profile
+                rp.cancellations_count += 1
+                rp.save(update_fields=['cancellations_count'])
+
+            create_alert_if_not_exists(
+                alert_type='RIDER_CANCELLED',
+                severity='MEDIUM',
+                message=f"Rider {request.user.username} cancelled pickup for Order #{order.id}: {reason}",
+                order=order,
+                rider=request.user
+            )
+
+            if order.restaurant and order.restaurant.owner:
+                Notification.objects.create(
+                    user=order.restaurant.owner,
+                    title="Rider Cancelled Pickup",
+                    body=f"Assigned rider {request.user.username} cancelled Order #{order.id}: {reason}. Looking for a replacement rider.",
+                    order=order
+                )
+
+            OrderEvent.objects.create(order=order, status='READY')
+            dispatch_order(order, exclude_rider_ids=[request.user.id])
+
+        return Response({'detail': 'Order cancelled successfully and re-dispatched.', 'status': 'READY'})
 
 
 class OrderDeliverView(APIView):

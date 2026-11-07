@@ -166,23 +166,26 @@ class OwnerCategoryDetailView(APIView):
     def _get_category(self, request, pk):
         r = get_owner_restaurant(request.user)
         try:
-            return MenuCategory.objects.get(pk=pk, restaurant=r)
+            cat = MenuCategory.objects.get(pk=pk)
+            if cat.restaurant != r:
+                return None, 403
+            return cat, 200
         except MenuCategory.DoesNotExist:
-            return None
+            return None, 404
 
     def patch(self, request, pk):
-        cat = self._get_category(request, pk)
+        cat, status_code = self._get_category(request, pk)
         if not cat:
-            return Response(status=404)
+            return Response({'detail': 'Category not found or forbidden.'}, status=status_code)
         name = request.data.get('name', cat.name).strip()
         cat.name = name
         cat.save(update_fields=['name'])
         return Response(MenuCategorySerializer(cat).data)
 
     def delete(self, request, pk):
-        cat = self._get_category(request, pk)
+        cat, status_code = self._get_category(request, pk)
         if not cat:
-            return Response(status=404)
+            return Response({'detail': 'Category not found or forbidden.'}, status=status_code)
         # Move items to uncategorized
         cat.items.update(menu_category=None)
         cat.delete()
@@ -253,30 +256,34 @@ class OwnerItemDetailView(APIView):
     def _get_item(self, request, pk):
         r = get_owner_restaurant(request.user)
         try:
-            return MenuItem.objects.get(pk=pk, restaurant=r)
+            item = MenuItem.objects.get(pk=pk)
+            if item.restaurant != r:
+                return None, 403
+            return item, 200
         except MenuItem.DoesNotExist:
-            return None
+            return None, 404
 
     def get(self, request, pk):
-        item = self._get_item(request, pk)
+        item, code = self._get_item(request, pk)
         if not item:
-            return Response(status=404)
+            return Response({'detail': 'Item not found or forbidden.'}, status=code)
         return Response(OwnerMenuItemSerializer(item, context={'request': request}).data)
 
     def patch(self, request, pk):
-        item = self._get_item(request, pk)
+        item, code = self._get_item(request, pk)
         if not item:
-            return Response(status=404)
-        s = OwnerMenuItemSerializer(item, data=request.data, partial=True, context={'request': request})
+            return Response({'detail': 'Item not found or forbidden.'}, status=code)
+        r = get_owner_restaurant(request.user)
+        s = OwnerMenuItemSerializer(item, data=request.data, partial=True, context={'request': request, 'restaurant': r})
         if s.is_valid():
             s.save()
             return Response(s.data)
         return Response(s.errors, status=400)
 
     def delete(self, request, pk):
-        item = self._get_item(request, pk)
+        item, code = self._get_item(request, pk)
         if not item:
-            return Response(status=404)
+            return Response({'detail': 'Item not found or forbidden.'}, status=code)
         item.delete()
         return Response(status=204)
 
@@ -287,7 +294,9 @@ class OwnerItemToggleView(APIView):
     def post(self, request, pk):
         r = get_owner_restaurant(request.user)
         try:
-            item = MenuItem.objects.get(pk=pk, restaurant=r)
+            item = MenuItem.objects.get(pk=pk)
+            if item.restaurant != r:
+                return Response({'detail': 'You cannot edit another restaurant products.'}, status=403)
         except MenuItem.DoesNotExist:
             return Response(status=404)
         item.is_available = not item.is_available

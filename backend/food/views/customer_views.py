@@ -782,6 +782,7 @@ class OrderCreateView(APIView):
                 OrderItem(
                     order=order,
                     menu_item=pi['menu_item'],
+                    item_name=pi['menu_item'].name,
                     quantity=pi['quantity'],
                     price=pi['price'],
                     unit_price=pi['unit_price'],

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Store, Search, Filter, CheckCircle2, XCircle, AlertTriangle, RefreshCw, Edit3 } from 'lucide-react';
+import { Store, Search, Filter, CheckCircle2, XCircle, AlertTriangle, RefreshCw, Edit3, UtensilsCrossed, Plus, Trash2, Power } from 'lucide-react';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Badge from '../../components/ui/Badge';
@@ -19,6 +19,21 @@ export default function Restaurants() {
   const [reason, setReason] = useState('');
   const [commissionVal, setCommissionVal] = useState('15');
   const [submitting, setSubmitting] = useState(false);
+
+  // Product CRUD Modal State
+  const [productModal, setProductModal] = useState({ open: false, restaurant: null });
+  const [categories, setCategories] = useState([]);
+  const [items, setItems] = useState([]);
+  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [newItemData, setNewItemData] = useState({
+    name: '',
+    price: '',
+    category_id: '',
+    image_url: '',
+    is_veg: true,
+  });
+  const [productReason, setProductReason] = useState('');
 
   const fetchRestaurants = async () => {
     setLoading(true);
@@ -70,6 +85,94 @@ export default function Restaurants() {
       toast.error(err.response?.data?.detail || 'Action failed');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const openProductsModal = (restaurant) => {
+    setProductModal({ open: true, restaurant });
+    setProductReason('');
+    fetchRestaurantProducts(restaurant.id);
+  };
+
+  const fetchRestaurantProducts = async (restaurantId) => {
+    setLoadingProducts(true);
+    try {
+      const [catsRes, itemsRes] = await Promise.all([
+        api.get(`superadmin/restaurants/${restaurantId}/categories/`),
+        api.get(`superadmin/restaurants/${restaurantId}/items/`)
+      ]);
+      setCategories(catsRes.data || []);
+      setItems(itemsRes.data || []);
+    } catch {
+      toast.error('Failed to load menu products.');
+    } finally {
+      setLoadingProducts(false);
+    }
+  };
+
+  const handleCreateCategory = async () => {
+    if (!newCatName.trim()) return toast.error('Category name required');
+    if (!productReason.trim()) return toast.error('Audited reason required');
+    try {
+      await api.post(`superadmin/restaurants/${productModal.restaurant.id}/categories/`, {
+        name: newCatName.trim(),
+        reason: productReason.trim()
+      });
+      toast.success('Category created');
+      setNewCatName('');
+      fetchRestaurantProducts(productModal.restaurant.id);
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to create category');
+    }
+  };
+
+  const handleCreateItem = async () => {
+    if (!newItemData.name.trim()) return toast.error('Dish name required');
+    if (!newItemData.price || Number(newItemData.price) <= 0) return toast.error('Price must be greater than 0');
+    if (!productReason.trim()) return toast.error('Audited reason required');
+
+    try {
+      await api.post(`superadmin/restaurants/${productModal.restaurant.id}/items/`, {
+        name: newItemData.name.trim(),
+        price: Number(newItemData.price),
+        image_url: newItemData.image_url.trim(),
+        menu_category: newItemData.category_id || null,
+        is_veg: newItemData.is_veg,
+        reason: productReason.trim()
+      });
+      toast.success('Dish created');
+      setNewItemData({ name: '', price: '', category_id: '', image_url: '', is_veg: true });
+      fetchRestaurantProducts(productModal.restaurant.id);
+    } catch (err) {
+      toast.error(err.response?.data?.detail || err.response?.data?.name || err.response?.data?.price || err.response?.data?.image_url || 'Failed to create item');
+    }
+  };
+
+  const handleDeleteItem = async (itemId) => {
+    const r = prompt('Reason for deleting product (audited):');
+    if (!r || !r.trim()) return toast.error('Reason required');
+    try {
+      await api.delete(`superadmin/restaurants/${productModal.restaurant.id}/items/${itemId}/`, {
+        data: { reason: r.trim() }
+      });
+      toast.success('Product deleted');
+      fetchRestaurantProducts(productModal.restaurant.id);
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to delete');
+    }
+  };
+
+  const handleToggleItem = async (itemId) => {
+    const r = prompt('Reason for availability change (audited):');
+    if (!r || !r.trim()) return toast.error('Reason required');
+    try {
+      await api.post(`superadmin/restaurants/${productModal.restaurant.id}/items/${itemId}/toggle/`, {
+        reason: r.trim()
+      });
+      toast.success('Availability toggled');
+      fetchRestaurantProducts(productModal.restaurant.id);
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to toggle');
     }
   };
 
@@ -194,6 +297,14 @@ export default function Restaurants() {
                         >
                           Commission
                         </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          icon={<UtensilsCrossed size={12} />}
+                          onClick={() => openProductsModal(r)}
+                        >
+                          Menu
+                        </Button>
                       </div>
                     </td>
                   </tr>
@@ -259,6 +370,165 @@ export default function Restaurants() {
             <Button variant="primary" loading={submitting} onClick={handleAction}>
               Execute Action
             </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Product / Menu Management Modal (Super Admin Audited CRUD) */}
+      <Modal
+        isOpen={productModal.open}
+        onClose={() => setProductModal({ open: false, restaurant: null })}
+        title={`Menu & Product Catalog: ${productModal.restaurant?.name}`}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxHeight: '75vh', overflowY: 'auto' }}>
+          <div>
+            <label style={{ fontSize: '0.82rem', fontWeight: 700, display: 'block', marginBottom: '0.35rem' }}>
+              Audited Reason for Product Changes <span style={{ color: '#EF4444' }}>*</span>:
+            </label>
+            <Input
+              placeholder="Mandatory reason for administrative product modifications..."
+              value={productReason}
+              onChange={(e) => setProductReason(e.target.value)}
+            />
+          </div>
+
+          {/* Create Category */}
+          <div style={{ padding: '0.75rem', backgroundColor: 'var(--bg)', borderRadius: 'var(--radius-md)' }}>
+            <span style={{ fontSize: '0.8rem', fontWeight: 800 }}>Add Menu Category:</span>
+            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.4rem' }}>
+              <Input
+                placeholder="Category Name (e.g. Starters, Biryani)..."
+                value={newCatName}
+                onChange={(e) => setNewCatName(e.target.value)}
+              />
+              <Button size="sm" variant="primary" onClick={handleCreateCategory} disabled={!productReason.trim() || !newCatName.trim()}>
+                Add
+              </Button>
+            </div>
+          </div>
+
+          {/* Create Dish Form */}
+          <div style={{ padding: '0.75rem', backgroundColor: 'var(--bg)', borderRadius: 'var(--radius-md)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            <span style={{ fontSize: '0.8rem', fontWeight: 800 }}>Add New Dish / Menu Item:</span>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.5rem' }}>
+              <Input
+                placeholder="Dish Name..."
+                value={newItemData.name}
+                onChange={(e) => setNewItemData({ ...newItemData, name: e.target.value })}
+              />
+              <Input
+                type="number"
+                placeholder="Price (₹)..."
+                value={newItemData.price}
+                onChange={(e) => setNewItemData({ ...newItemData, price: e.target.value })}
+              />
+            </div>
+            <div>
+              <Input
+                placeholder="Image URL (HTTP/HTTPS only)..."
+                value={newItemData.image_url}
+                onChange={(e) => setNewItemData({ ...newItemData, image_url: e.target.value })}
+              />
+              {newItemData.image_url && (
+                <div style={{ marginTop: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <img
+                    src={newItemData.image_url}
+                    alt="Preview"
+                    style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 'var(--radius-sm)' }}
+                    onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = 'https://placehold.co/80x80?text=Food'; }}
+                  />
+                  <span style={{ fontSize: '0.72rem', color: 'var(--muted)' }}>Live Image Preview</span>
+                </div>
+              )}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <select
+                value={newItemData.category_id}
+                onChange={(e) => setNewItemData({ ...newItemData, category_id: e.target.value })}
+                style={{ padding: '0.4rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', fontSize: '0.8rem' }}
+              >
+                <option value="">Select Category (Optional)</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+              <Button size="sm" variant="primary" onClick={handleCreateItem} disabled={!productReason.trim() || !newItemData.name.trim() || !newItemData.price}>
+                Create Dish
+              </Button>
+            </div>
+          </div>
+
+          {/* Existing Products List */}
+          <div>
+            <div style={{ fontSize: '0.8rem', fontWeight: 800, marginBottom: '0.5rem', color: 'var(--muted)', textTransform: 'uppercase' }}>
+              Current Catalog ({items.length} items):
+            </div>
+            {loadingProducts ? (
+              <p style={{ color: 'var(--muted)', fontSize: '0.8rem' }}>Loading catalog...</p>
+            ) : items.length === 0 ? (
+              <p style={{ color: 'var(--muted)', fontSize: '0.8rem' }}>No products listed for this restaurant.</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                {items.map((it) => (
+                  <div
+                    key={it.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '0.5rem 0.75rem',
+                      borderRadius: 'var(--radius-sm)',
+                      backgroundColor: 'var(--surface)',
+                      border: '1px solid var(--border)',
+                      fontSize: '0.82rem',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      {it.image_url ? (
+                        <img
+                          src={it.image_url}
+                          alt={it.name}
+                          style={{ width: 32, height: 32, objectFit: 'cover', borderRadius: 'var(--radius-sm)' }}
+                          onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = 'https://placehold.co/60x60?text=Food'; }}
+                        />
+                      ) : (
+                        <div style={{ width: 32, height: 32, borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                          🍲
+                        </div>
+                      )}
+                      <div>
+                        <span style={{ fontWeight: 700 }}>{it.name}</span>
+                        <span style={{ color: 'var(--muted)', marginLeft: 8 }}>₹{it.price}</span>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleItem(it.id)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          cursor: 'pointer',
+                          color: it.is_available ? 'var(--success)' : 'var(--muted)',
+                          fontSize: '0.75rem',
+                          fontWeight: 700,
+                        }}
+                      >
+                        {it.is_available ? 'IN STOCK' : 'OUT OF STOCK'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteItem(it.id)}
+                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', padding: '0.2rem' }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </Modal>

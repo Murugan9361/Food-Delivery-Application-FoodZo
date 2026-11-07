@@ -13,7 +13,7 @@ class RegisterSerializer(serializers.Serializer):
     username = serializers.CharField(max_length=150)
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True, min_length=6)
-    role = serializers.ChoiceField(choices=['CUSTOMER', 'DELIVERY', 'RESTAURANT_OWNER'])
+    role = serializers.ChoiceField(choices=['CUSTOMER', 'RIDER', 'RESTAURANT_OWNER', 'DELIVERY'])
     phone = serializers.CharField(max_length=15, required=False, allow_blank=True)
     full_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
 
@@ -29,6 +29,8 @@ class RegisterSerializer(serializers.Serializer):
 
     def create(self, validated_data):
         role = validated_data.pop('role')
+        if role == 'DELIVERY':
+            role = 'RIDER'
         phone = validated_data.pop('phone', '')
         full_name = validated_data.pop('full_name', '')
         user = User.objects.create_user(
@@ -37,6 +39,9 @@ class RegisterSerializer(serializers.Serializer):
             password=validated_data['password'],
         )
         UserProfile.objects.create(user=user, role=role, phone=phone, full_name=full_name)
+        if role == 'RIDER':
+            from .models import RiderProfile
+            RiderProfile.objects.get_or_create(user=user, defaults={'approval_status': 'PENDING'})
         return user
 
 
@@ -250,8 +255,8 @@ class AddressSerializer(serializers.ModelSerializer):
 
 
 class OrderItemSerializer(serializers.ModelSerializer):
-    menu_item_name = serializers.CharField(source='menu_item.name', read_only=True)
-    is_veg = serializers.BooleanField(source='menu_item.is_veg', read_only=True)
+    menu_item_name = serializers.SerializerMethodField()
+    is_veg = serializers.SerializerMethodField()
 
     class Meta:
         model = OrderItem
@@ -259,6 +264,16 @@ class OrderItemSerializer(serializers.ModelSerializer):
             'id', 'menu_item', 'menu_item_name', 'is_veg',
             'quantity', 'price', 'unit_price', 'variant_name', 'addons'
         ]
+
+    def get_menu_item_name(self, obj):
+        if obj.menu_item:
+            return obj.menu_item.name
+        return obj.item_name or "Item"
+
+    def get_is_veg(self, obj):
+        if obj.menu_item:
+            return obj.menu_item.is_veg
+        return True
 
 
 class OrderEventSerializer(serializers.ModelSerializer):
@@ -406,6 +421,34 @@ class OwnerRestaurantSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'slug', 'is_approved', 'avg_rating', 'rating_count', 'commission_percent', 'is_currently_open']
 
+    def validate_image_url(self, value):
+        if value:
+            val_str = str(value).strip()
+            if len(val_str) > 500:
+                raise serializers.ValidationError("Image URL must not exceed 500 characters.")
+            lower = val_str.lower()
+            if not (lower.startswith('http://') or lower.startswith('https://')):
+                raise serializers.ValidationError("Image URL must begin with http:// or https://")
+            for forbidden in ['javascript:', 'data:', 'file:', 'vbscript:', 'blob:']:
+                if lower.startswith(forbidden):
+                    raise serializers.ValidationError(f"Invalid image URL scheme: {forbidden}")
+            return val_str
+        return value
+
+    def validate_banner_url(self, value):
+        if value:
+            val_str = str(value).strip()
+            if len(val_str) > 500:
+                raise serializers.ValidationError("Banner URL must not exceed 500 characters.")
+            lower = val_str.lower()
+            if not (lower.startswith('http://') or lower.startswith('https://')):
+                raise serializers.ValidationError("Banner URL must begin with http:// or https://")
+            for forbidden in ['javascript:', 'data:', 'file:', 'vbscript:', 'blob:']:
+                if lower.startswith(forbidden):
+                    raise serializers.ValidationError(f"Invalid banner URL scheme: {forbidden}")
+            return val_str
+        return value
+
     def validate(self, attrs):
         # 1. Delivery radius validation (1 to 25 km)
         radius = attrs.get('delivery_radius_km')
@@ -441,6 +484,41 @@ class OwnerMenuItemSerializer(serializers.ModelSerializer):
             'image_url', 'image', 'is_available', 'prep_time_min',
             'sort_order', 'variants', 'addon_groups'
         ]
+
+    def validate_name(self, value):
+        if not value or not value.strip():
+            raise serializers.ValidationError("Item name is required.")
+        return value.strip()
+
+    def validate_price(self, value):
+        if value is None or value <= 0:
+            raise serializers.ValidationError("Price must be greater than 0.")
+        return value
+
+    def validate_image_url(self, value):
+        if value:
+            val_str = str(value).strip()
+            if len(val_str) > 500:
+                raise serializers.ValidationError("Image URL must not exceed 500 characters.")
+            lower = val_str.lower()
+            if not (lower.startswith('http://') or lower.startswith('https://')):
+                raise serializers.ValidationError("Image URL must begin with http:// or https://")
+            for forbidden in ['javascript:', 'data:', 'file:', 'vbscript:', 'blob:']:
+                if lower.startswith(forbidden):
+                    raise serializers.ValidationError(f"Invalid image URL scheme: {forbidden}")
+            return val_str
+        return value
+
+    def validate(self, attrs):
+        restaurant = self.context.get('restaurant')
+        if not restaurant and self.instance:
+            restaurant = self.instance.restaurant
+
+        menu_category = attrs.get('menu_category')
+        if menu_category and restaurant and menu_category.restaurant_id != restaurant.id:
+            raise serializers.ValidationError({'menu_category': 'Category belongs to a different restaurant.'})
+
+        return attrs
 
 
 class OwnerOrderSerializer(serializers.ModelSerializer):

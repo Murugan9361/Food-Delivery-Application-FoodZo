@@ -33,6 +33,7 @@ const Offers = lazy(() => import('./pages/Offers'));
 const DeliveryDashboard = lazy(() => import('./pages/DeliveryDashboard'));
 const Wallet = lazy(() => import('./pages/Wallet'));
 const OwnerPortal = lazy(() => import('./pages/owner/OwnerPortal'));
+const SuperAdminPortal = lazy(() => import('./pages/superadmin/SuperAdminPortal'));
 const MapsCheck = lazy(() => import('./pages/MapsCheck'));
 
 function PageLoader() {
@@ -85,6 +86,27 @@ function MainLayout() {
       setAddressModalOpen(false);
     }
   };
+
+  // Full-screen dedicated layout for Super Admin Portal
+  if (location.pathname.startsWith('/superadmin')) {
+    return (
+      <div style={{ minHeight: '100vh', width: '100%' }}>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route
+              path="/superadmin/*"
+              element={
+                <ProtectedRoute role="SUPER_ADMIN">
+                  <SuperAdminPortal />
+                </ProtectedRoute>
+              }
+            />
+          </Routes>
+        </Suspense>
+        <Toast />
+      </div>
+    );
+  }
 
   // Full-screen dedicated layout for Restaurant Owner Portal (removes customer header/container margins)
   if (location.pathname.startsWith('/owner')) {

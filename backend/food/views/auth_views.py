@@ -18,9 +18,9 @@ class RegisterView(APIView):
         data = request.data.copy()
         role = data.get('role', 'CUSTOMER')
 
-        # Admin roles can NEVER be chosen at public registration (TC317)
+        # Admin roles can NEVER be chosen at public registration (TC317, TC451)
         if role in ['ADMIN', 'SUPER_ADMIN']:
-            return Response({'role': 'Admin roles cannot be chosen at public registration.'},
+            return Response({'role': 'Super admin and admin roles cannot be chosen at public registration.'},
                             status=status.HTTP_400_BAD_REQUEST)
 
         # Validate early for RESTAURANT_OWNER

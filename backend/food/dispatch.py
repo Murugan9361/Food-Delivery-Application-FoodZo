@@ -7,7 +7,7 @@ from .alert_engine import create_alert_if_not_exists
 from .utils import haversine
 
 
-def dispatch_order_wave(order, wave=1):
+def dispatch_order_wave(order, wave=1, exclude_rider_ids=None):
     """
     Auto-dispatch order to approved online delivery partners in waves.
     wave 1: nearest 3 riders (within 2-3km)
@@ -23,23 +23,31 @@ def dispatch_order_wave(order, wave=1):
     DeliveryOffer.objects.filter(order=order, status='PENDING').update(status='EXPIRED')
 
     # Find online approved riders only
-    riders = list(User.objects.filter(
-        profile__role='DELIVERY',
+    riders_qs = User.objects.filter(
+        profile__role__in=['RIDER', 'DELIVERY'],
         profile__is_online=True,
     ).filter(
         models.Q(rider_profile__isnull=True) | models.Q(rider_profile__approval_status='APPROVED')
     ).exclude(
         deliveries__status__in=['ACCEPTED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY']
-    ).select_related('profile', 'rider_profile'))
+    )
+
+    if exclude_rider_ids:
+        riders_qs = riders_qs.exclude(id__in=exclude_rider_ids)
+
+    riders = list(riders_qs.select_related('profile', 'rider_profile'))
 
     if not riders:
         # Fallback to any online approved delivery partner
-        riders = list(User.objects.filter(
-            profile__role='DELIVERY',
+        fallback_qs = User.objects.filter(
+            profile__role__in=['RIDER', 'DELIVERY'],
             profile__is_online=True,
         ).filter(
             models.Q(rider_profile__isnull=True) | models.Q(rider_profile__approval_status='APPROVED')
-        ).select_related('profile', 'rider_profile'))
+        )
+        if exclude_rider_ids:
+            fallback_qs = fallback_qs.exclude(id__in=exclude_rider_ids)
+        riders = list(fallback_qs.select_related('profile', 'rider_profile'))
 
     if not riders:
         if order.restaurant.owner:
@@ -156,3 +164,6 @@ def cancel_pending_offers_on_offline(rider_user):
 
     for ord_obj in orders_to_redispatch:
         dispatch_order_wave(ord_obj, wave=(ord_obj.dispatch_wave or 1))
+
+
+dispatch_order = dispatch_order_wave

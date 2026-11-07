@@ -14,14 +14,17 @@ class IsCustomer(BasePermission):
 
 
 class IsDeliveryPartner(BasePermission):
-    message = "Access denied. This endpoint is for delivery partners only."
+    message = "Access denied. This endpoint is for riders only."
 
     def has_permission(self, request, view):
         return (
             request.user.is_authenticated and
             hasattr(request.user, 'profile') and
-            request.user.profile.role == 'DELIVERY'
+            request.user.profile.role in ['RIDER', 'DELIVERY']
         )
+
+
+IsRider = IsDeliveryPartner
 
 
 class IsRestaurantOwner(BasePermission):

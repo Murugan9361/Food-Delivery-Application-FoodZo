@@ -1163,16 +1163,30 @@ class SuperAdminOrderReassignView(APIView):
         except Order.DoesNotExist:
             return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
 
+        if o.status in ['DELIVERED', 'CANCELLED', 'REJECTED']:
+            return Response({'detail': f'Cannot reassign an order in {o.status} state.'}, status=status.HTTP_400_BAD_REQUEST)
+
         try:
             new_rider = User.objects.select_related('profile', 'rider_profile').get(
                 pk=rider_id,
-                profile__role='DELIVERY',
+                profile__role__in=['RIDER', 'DELIVERY'],
                 profile__is_online=True
             )
             if hasattr(new_rider, 'rider_profile') and new_rider.rider_profile.approval_status != 'APPROVED':
                 return Response({'detail': 'Chosen rider is not approved.'}, status=status.HTTP_400_BAD_REQUEST)
         except User.DoesNotExist:
             return Response({'detail': 'Chosen rider is not online or does not exist.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        cutoff = timezone.now() - timedelta(seconds=60)
+        if not new_rider.profile.last_location_time or new_rider.profile.last_location_time < cutoff:
+            return Response({'detail': 'Chosen rider has stale location or is not active.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        active_count = Order.objects.filter(
+            delivery_partner=new_rider,
+            status__in=['ACCEPTED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY']
+        ).count()
+        if active_count >= 3:
+            return Response({'detail': 'Chosen rider has reached the maximum of 3 active orders.'}, status=status.HTTP_400_BAD_REQUEST)
 
         before = {'delivery_partner_id': o.delivery_partner_id, 'status': o.status}
 
@@ -1194,6 +1208,12 @@ class SuperAdminOrderReassignView(APIView):
             o.partner_lat = new_rider.profile.current_lat
             o.partner_lng = new_rider.profile.current_lng
             o.location_updated_at = timezone.now()
+
+            # If already picked up, issue new delivery OTP
+            if o.status == 'OUT_FOR_DELIVERY':
+                from ..otp_utils import generate_and_set_order_otp
+                generate_and_set_order_otp(o)
+
             o.save()
 
             DeliveryOffer.objects.create(
@@ -2218,3 +2238,296 @@ class SuperAdminDeleteAdminView(APIView):
 
         target.delete()
         return Response({'detail': f"User #{pk} deleted."})
+
+
+# ------------------------------------------------------------------
+# SUPER ADMIN PRODUCT CRUD (Any Restaurant, Audited)
+# ------------------------------------------------------------------
+class SuperAdminRestaurantCategoryListView(APIView):
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [SuperAdminWriteThrottle]
+
+    def get(self, request, restaurant_id):
+        try:
+            restaurant = Restaurant.objects.get(pk=restaurant_id)
+        except Restaurant.DoesNotExist:
+            return Response({'detail': 'Restaurant not found.'}, status=status.HTTP_404_NOT_FOUND)
+        cats = MenuCategory.objects.filter(restaurant=restaurant).order_by('sort_order', 'id')
+        return Response(MenuCategorySerializer(cats, many=True).data)
+
+    def post(self, request, restaurant_id):
+        reason, err = require_reason(request)
+        if err: return err
+
+        try:
+            restaurant = Restaurant.objects.get(pk=restaurant_id)
+        except Restaurant.DoesNotExist:
+            return Response({'detail': 'Restaurant not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        name = request.data.get('name', '').strip()
+        if not name:
+            return Response({'name': 'Category name is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        cat = MenuCategory.objects.create(restaurant=restaurant, name=name)
+        log_admin_action(request, 'CATEGORY_CREATE', 'MenuCategory', cat.id, {}, {'name': name, 'restaurant_id': restaurant_id}, reason)
+        return Response(MenuCategorySerializer(cat).data, status=status.HTTP_201_CREATED)
+
+
+class SuperAdminRestaurantCategoryDetailView(APIView):
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [SuperAdminWriteThrottle]
+
+    def patch(self, request, restaurant_id, pk):
+        reason, err = require_reason(request)
+        if err: return err
+
+        try:
+            cat = MenuCategory.objects.get(pk=pk, restaurant_id=restaurant_id)
+        except MenuCategory.DoesNotExist:
+            return Response({'detail': 'Category not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        before = {'name': cat.name, 'sort_order': cat.sort_order}
+        name = request.data.get('name', cat.name).strip()
+        sort_order = request.data.get('sort_order', cat.sort_order)
+        cat.name = name
+        cat.sort_order = sort_order
+        cat.save(update_fields=['name', 'sort_order'])
+        after = {'name': cat.name, 'sort_order': cat.sort_order}
+
+        log_admin_action(request, 'CATEGORY_UPDATE', 'MenuCategory', cat.id, before, after, reason)
+        return Response(MenuCategorySerializer(cat).data)
+
+    def delete(self, request, restaurant_id, pk):
+        reason, err = require_reason(request)
+        if err: return err
+
+        try:
+            cat = MenuCategory.objects.get(pk=pk, restaurant_id=restaurant_id)
+        except MenuCategory.DoesNotExist:
+            return Response({'detail': 'Category not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        before = {'name': cat.name, 'restaurant_id': restaurant_id}
+        cat.items.update(menu_category=None)
+        cat.delete()
+        log_admin_action(request, 'CATEGORY_DELETE', 'MenuCategory', pk, before, {}, reason)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class SuperAdminRestaurantItemListView(APIView):
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [SuperAdminWriteThrottle]
+
+    def get(self, request, restaurant_id):
+        try:
+            restaurant = Restaurant.objects.get(pk=restaurant_id)
+        except Restaurant.DoesNotExist:
+            return Response({'detail': 'Restaurant not found.'}, status=status.HTTP_404_NOT_FOUND)
+        items = MenuItem.objects.filter(restaurant=restaurant).select_related('menu_category').prefetch_related('variants', 'addon_groups__addons')
+        return Response(OwnerMenuItemSerializer(items, many=True, context={'request': request}).data)
+
+    def post(self, request, restaurant_id):
+        reason, err = require_reason(request)
+        if err: return err
+
+        try:
+            restaurant = Restaurant.objects.get(pk=restaurant_id)
+        except Restaurant.DoesNotExist:
+            return Response({'detail': 'Restaurant not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = OwnerMenuItemSerializer(data=request.data, context={'request': request, 'restaurant': restaurant})
+        if serializer.is_valid():
+            item = serializer.save(restaurant=restaurant)
+            variants = request.data.get('variants', [])
+            if isinstance(variants, list):
+                for v in variants:
+                    if isinstance(v, dict) and 'name' in v and 'price' in v:
+                        ItemVariant.objects.create(menu_item=item, name=v['name'], price=v['price'])
+            log_admin_action(request, 'ITEM_CREATE', 'MenuItem', item.id, {}, {'name': item.name, 'restaurant_id': restaurant_id, 'price': float(item.price)}, reason)
+            return Response(OwnerMenuItemSerializer(item, context={'request': request}).data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class SuperAdminRestaurantItemDetailView(APIView):
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [SuperAdminWriteThrottle]
+
+    def get(self, request, restaurant_id, pk):
+        try:
+            item = MenuItem.objects.get(pk=pk, restaurant_id=restaurant_id)
+        except MenuItem.DoesNotExist:
+            return Response({'detail': 'Item not found.'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(OwnerMenuItemSerializer(item, context={'request': request}).data)
+
+    def patch(self, request, restaurant_id, pk):
+        reason, err = require_reason(request)
+        if err: return err
+
+        try:
+            item = MenuItem.objects.get(pk=pk, restaurant_id=restaurant_id)
+        except MenuItem.DoesNotExist:
+            return Response({'detail': 'Item not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        before = {'name': item.name, 'price': float(item.price), 'is_available': item.is_available, 'image_url': item.image_url}
+        s = OwnerMenuItemSerializer(item, data=request.data, partial=True, context={'request': request, 'restaurant': item.restaurant})
+        if s.is_valid():
+            s.save()
+            after = {'name': item.name, 'price': float(item.price), 'is_available': item.is_available, 'image_url': item.image_url}
+            log_admin_action(request, 'ITEM_UPDATE', 'MenuItem', item.id, before, after, reason)
+            return Response(s.data)
+        return Response(s.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request, restaurant_id, pk):
+        reason, err = require_reason(request)
+        if err: return err
+
+        try:
+            item = MenuItem.objects.get(pk=pk, restaurant_id=restaurant_id)
+        except MenuItem.DoesNotExist:
+            return Response({'detail': 'Item not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        before = {'name': item.name, 'restaurant_id': restaurant_id}
+        item.delete()
+        log_admin_action(request, 'ITEM_DELETE', 'MenuItem', pk, before, {}, reason)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class SuperAdminRestaurantItemToggleView(APIView):
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [SuperAdminWriteThrottle]
+
+    def post(self, request, restaurant_id, pk):
+        reason, err = require_reason(request)
+        if err: return err
+
+        try:
+            item = MenuItem.objects.get(pk=pk, restaurant_id=restaurant_id)
+        except MenuItem.DoesNotExist:
+            return Response({'detail': 'Item not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        before = {'is_available': item.is_available}
+        item.is_available = not item.is_available
+        item.save(update_fields=['is_available'])
+        after = {'is_available': item.is_available}
+
+        log_admin_action(request, 'ITEM_TOGGLE_AVAILABILITY', 'MenuItem', item.id, before, after, reason)
+        return Response({'id': item.id, 'is_available': item.is_available})
+
+
+# ------------------------------------------------------------------
+# NEARBY ACTIVE RIDERS & PHONE REVEAL
+# ------------------------------------------------------------------
+class SuperAdminNearbyRidersView(APIView):
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request, pk=None, restaurant_pk=None):
+        radius = float(request.query_params.get('radius', 5.0))
+        radius = max(1.0, min(10.0, radius))
+        around = request.query_params.get('around', 'restaurant').lower()
+
+        target_coords = []
+        restaurant_coords = None
+        customer_coords = None
+
+        if pk:
+            try:
+                order = Order.objects.select_related('restaurant').get(pk=pk)
+                restaurant_coords = (float(order.restaurant.lat), float(order.restaurant.lng))
+                if order.dest_lat and order.dest_lng:
+                    customer_coords = (float(order.dest_lat), float(order.dest_lng))
+                else:
+                    customer_coords = restaurant_coords
+            except Order.DoesNotExist:
+                return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+        elif restaurant_pk:
+            try:
+                restaurant = Restaurant.objects.get(pk=restaurant_pk)
+                restaurant_coords = (float(restaurant.lat), float(restaurant.lng))
+                customer_coords = restaurant_coords
+            except Restaurant.DoesNotExist:
+                return Response({'detail': 'Restaurant not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if around == 'customer' and customer_coords:
+            target_coords = [customer_coords]
+        elif around == 'both' and restaurant_coords and customer_coords:
+            target_coords = [restaurant_coords, customer_coords]
+        else:
+            target_coords = [restaurant_coords] if restaurant_coords else []
+
+        cutoff = timezone.now() - timedelta(seconds=60)
+        riders_qs = User.objects.filter(
+            profile__role__in=['RIDER', 'DELIVERY'],
+            profile__is_online=True,
+            profile__last_location_time__gte=cutoff,
+            rider_profile__approval_status='APPROVED'
+        ).select_related('profile', 'rider_profile')
+
+        results = []
+        for rider in riders_qs:
+            lat = rider.profile.current_lat
+            lng = rider.profile.current_lng
+            if lat is None or lng is None:
+                continue
+
+            active_orders_count = Order.objects.filter(
+                delivery_partner=rider,
+                status__in=['ACCEPTED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY']
+            ).count()
+            if active_orders_count >= 3:
+                continue
+
+            r_lat, r_lng = float(lat), float(lng)
+            distances = []
+            for t_lat, t_lng in target_coords:
+                dist_meters = haversine(t_lat, t_lng, r_lat, r_lng)
+                distances.append(dist_meters / 1000.0)
+
+            min_dist_km = min(distances) if distances else 0.0
+            if min_dist_km <= radius:
+                raw_phone = rider.profile.phone or ''
+                masked_phone = raw_phone[:5] + '****' + raw_phone[-1:] if len(raw_phone) >= 6 else '***-***'
+                seconds_ago = int((timezone.now() - rider.profile.last_location_time).total_seconds())
+                eta_minutes = max(3, int(min_dist_km * 3 + 4))
+
+                results.append({
+                    'id': rider.id,
+                    'username': rider.username,
+                    'full_name': rider.profile.full_name or rider.username,
+                    'phone': masked_phone,
+                    'is_phone_masked': True,
+                    'lat': r_lat,
+                    'lng': r_lng,
+                    'distance_km': round(min_dist_km, 2),
+                    'eta_minutes': eta_minutes,
+                    'active_orders_count': active_orders_count,
+                    'last_seen_seconds_ago': seconds_ago,
+                    'vehicle_type': rider.rider_profile.vehicle_type if hasattr(rider, 'rider_profile') else 'Bike'
+                })
+
+        results.sort(key=lambda x: x['distance_km'])
+
+        return Response({
+            'radius_km': radius,
+            'around': around,
+            'restaurant_coords': restaurant_coords,
+            'customer_coords': customer_coords,
+            'count': len(results),
+            'riders': results
+        })
+
+
+class SuperAdminRevealRiderPhoneView(APIView):
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [SuperAdminWriteThrottle]
+
+    def post(self, request, pk):
+        reason, err = require_reason(request)
+        if err: return err
+
+        try:
+            rider = User.objects.select_related('profile').get(pk=pk, profile__role__in=['RIDER', 'DELIVERY'])
+        except User.DoesNotExist:
+            return Response({'detail': 'Rider not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        phone = rider.profile.phone
+        log_admin_action(request, 'RIDER_PHONE_REVEAL', 'Rider', rider.id, {}, {'phone_revealed': True}, reason)
+        return Response({'rider_id': rider.id, 'phone': phone})

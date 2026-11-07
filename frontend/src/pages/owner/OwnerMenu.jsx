@@ -639,13 +639,29 @@ export default function OwnerMenu() {
 
           <div>
             <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.3rem' }}>
-              Image URL
+              Image URL (HTTP/HTTPS only)
             </label>
             <Input
               placeholder="https://images.unsplash.com/..."
               value={formData.image_url}
               onChange={(e) => setFormData({ ...formData, image_url: e.target.value })}
             />
+            {formData.image_url && (
+              <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.5rem', backgroundColor: 'var(--bg)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
+                <img
+                  src={formData.image_url}
+                  alt="Preview"
+                  style={{ width: 50, height: 50, objectFit: 'cover', borderRadius: 'var(--radius-sm)' }}
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = 'https://placehold.co/100x100?text=Food+Item';
+                  }}
+                />
+                <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
+                  {formData.image_url.startsWith('https://') || formData.image_url.startsWith('http://') ? 'Image preview' : '⚠️ URL must start with http:// or https://'}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Portion Variants Builder */}

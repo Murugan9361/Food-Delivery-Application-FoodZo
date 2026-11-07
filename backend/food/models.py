@@ -8,16 +8,15 @@ import uuid
 class UserProfile(models.Model):
     ROLE_CHOICES = [
         ('CUSTOMER', 'Customer'),
-        ('DELIVERY', 'Delivery Partner'),
         ('RESTAURANT_OWNER', 'Restaurant Owner'),
-        ('ADMIN', 'Admin'),
+        ('RIDER', 'Rider'),
         ('SUPER_ADMIN', 'Super Admin'),
     ]
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='CUSTOMER')
     phone = models.CharField(max_length=15, blank=True)
     full_name = models.CharField(max_length=150, blank=True)
-    avatar_url = models.URLField(blank=True)
+    avatar_url = models.URLField(max_length=500, blank=True)
     is_online = models.BooleanField(default=True)
     referral_code = models.CharField(max_length=12, unique=True, blank=True)
     current_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
@@ -27,6 +26,8 @@ class UserProfile(models.Model):
     def save(self, *args, **kwargs):
         if not self.referral_code:
             self.referral_code = uuid.uuid4().hex[:8].upper()
+        if self.role == 'DELIVERY':
+            self.role = 'RIDER'
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -178,9 +179,10 @@ class MenuItem(models.Model):
     food_type = models.CharField(max_length=10, choices=FOOD_TYPE_CHOICES, default='VEG')
     spice_level = models.PositiveSmallIntegerField(default=0)  # 0-3
     is_bestseller = models.BooleanField(default=False)
-    image_url = models.URLField(blank=True)
+    image_url = models.URLField(max_length=500, blank=True)
     image = models.ImageField(upload_to='menu_items/', null=True, blank=True)
     is_available = models.BooleanField(default=True)
+    is_deleted = models.BooleanField(default=False)
     prep_time_min = models.PositiveIntegerField(default=15)
     sort_order = models.PositiveIntegerField(default=0)
 
@@ -420,15 +422,22 @@ class Order(models.Model):
 
 class OrderItem(models.Model):
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='items')
-    menu_item = models.ForeignKey(MenuItem, on_delete=models.PROTECT, related_name='order_items')
+    menu_item = models.ForeignKey(MenuItem, on_delete=models.SET_NULL, null=True, blank=True, related_name='order_items')
+    item_name = models.CharField(max_length=200, blank=True)
     quantity = models.PositiveIntegerField()
     price = models.DecimalField(max_digits=7, decimal_places=2)
     unit_price = models.DecimalField(max_digits=7, decimal_places=2, default=0)
     variant_name = models.CharField(max_length=100, blank=True)
     addons = models.JSONField(default=list)
 
+    def save(self, *args, **kwargs):
+        if not self.item_name and self.menu_item:
+            self.item_name = self.menu_item.name
+        super().save(*args, **kwargs)
+
     def __str__(self):
-        return f"{self.quantity}x {self.menu_item.name}"
+        name = self.item_name or (self.menu_item.name if self.menu_item else "Deleted Item")
+        return f"{self.quantity}x {name}"
 
 
 class OrderEvent(models.Model):
