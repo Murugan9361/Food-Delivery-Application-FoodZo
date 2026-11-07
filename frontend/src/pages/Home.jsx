@@ -137,6 +137,16 @@ export default function Home() {
     fetchRestaurants(nextPage, true);
   };
 
+  // Auto-scroll bottom carousel to selected restaurant in Map view
+  useEffect(() => {
+    if (selectedMapRestaurant && viewMode === 'map') {
+      const el = document.getElementById(`carousel-rest-${selectedMapRestaurant.id}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      }
+    }
+  }, [selectedMapRestaurant, viewMode]);
+
   // Map markers preparation
   const mapCenter = userCoords?.lat && userCoords?.lng
     ? { lat: Number(userCoords.lat), lng: Number(userCoords.lng) }
@@ -525,6 +535,7 @@ export default function Home() {
               }
               zoom={13}
               markers={mapMarkers}
+              useClustering={true}
               height="100%"
             />
           </div>
@@ -545,6 +556,7 @@ export default function Home() {
               return (
                 <div
                   key={r.id}
+                  id={`carousel-rest-${r.id}`}
                   onClick={() => setSelectedMapRestaurant(r)}
                   style={{
                     width: 280,

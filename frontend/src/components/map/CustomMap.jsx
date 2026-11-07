@@ -1,32 +1,25 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { GoogleMap, useJsApiLoader, OverlayView } from '@react-google-maps/api';
-import { Navigation, ZoomIn, ZoomOut, Layers } from 'lucide-react';
+import React, { useState, useCallback, useRef } from 'react';
+import { GoogleMap, OverlayView, Marker, MarkerClusterer } from '@react-google-maps/api';
+import { Navigation, ZoomIn, ZoomOut } from 'lucide-react';
 import { lightMapStyle, darkMapStyle } from '../../map/mapStyles';
 import { useTheme } from '../../context/ThemeContext';
+import { useGoogleMaps } from '../../map/useGoogleMaps';
+import MapPlaceholder from '../../map/MapPlaceholder';
 import IconButton from '../ui/IconButton';
-
-const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
-
-const libraries = ['places', 'geometry'];
 
 export default function CustomMap({
   center = { lat: 13.0827, lng: 80.2707 },
-  zoom = 14,
-  markers = [], // [{ id, lat, lng, component }]
+  zoom = 13,
+  markers = [], // [{ id, lat, lng, component, onClick, title }]
   onMapClick,
   interactive = true,
   height = '350px',
+  useClustering = false,
   children,
 }) {
   const { theme } = useTheme();
+  const { isLoaded, isLoading, loadError, hasKey } = useGoogleMaps();
   const [map, setMap] = useState(null);
-  const [currentZoom, setCurrentZoom] = useState(zoom);
-
-  const { isLoaded, loadError } = useJsApiLoader({
-    googleMapsApiKey: GOOGLE_MAPS_API_KEY,
-    libraries,
-    id: 'foodzo-map-script',
-  });
 
   const onLoad = useCallback((m) => {
     setMap(m);
@@ -38,12 +31,10 @@ export default function CustomMap({
 
   const handleZoomIn = () => {
     if (map) map.setZoom(map.getZoom() + 1);
-    setCurrentZoom((z) => Math.min(20, z + 1));
   };
 
   const handleZoomOut = () => {
     if (map) map.setZoom(map.getZoom() - 1);
-    setCurrentZoom((z) => Math.max(10, z - 1));
   };
 
   const handleRecenter = () => {
@@ -53,7 +44,7 @@ export default function CustomMap({
   };
 
   // Fallback map view if no Google Maps API key provided or load error
-  if (!GOOGLE_MAPS_API_KEY || loadError) {
+  if (!hasKey || loadError) {
     return (
       <div
         style={{
@@ -76,7 +67,6 @@ export default function CustomMap({
             const rect = e.currentTarget.getBoundingClientRect();
             const x = (e.clientX - rect.left) / rect.width;
             const y = (e.clientY - rect.top) / rect.height;
-            // approximate coordinate offset
             const offsetLat = (0.5 - y) * 0.05;
             const offsetLng = (x - 0.5) * 0.05;
             onMapClick({
@@ -91,7 +81,6 @@ export default function CustomMap({
         {/* Render markers overlayed on relative canvas */}
         <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
           {markers.map((m) => {
-            // Map lat/lng relative to center into percent coordinates
             const deltaLat = m.lat - center.lat;
             const deltaLng = m.lng - center.lng;
             const topPct = 50 - deltaLat * 1400;
@@ -116,7 +105,7 @@ export default function CustomMap({
           })}
         </div>
 
-        {/* Center crosshair */}
+        {/* Center indicator */}
         <div
           style={{
             position: 'absolute',
@@ -161,28 +150,33 @@ export default function CustomMap({
           />
         </div>
 
+        {loadError && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 10,
+              left: 10,
+              right: 10,
+              backgroundColor: 'rgba(229, 72, 77, 0.9)',
+              color: '#fff',
+              fontSize: '0.75rem',
+              padding: '6px 10px',
+              borderRadius: 'var(--radius-sm)',
+              zIndex: 20,
+              pointerEvents: 'none',
+            }}
+          >
+            ⚠️ {loadError.title}: {loadError.action}
+          </div>
+        )}
+
         {children}
       </div>
     );
   }
 
-  if (!isLoaded) {
-    return (
-      <div
-        style={{
-          width: '100%',
-          height,
-          backgroundColor: 'var(--surface)',
-          borderRadius: 'var(--radius-lg)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          color: 'var(--muted)',
-        }}
-      >
-        Loading map...
-      </div>
-    );
+  if (isLoading) {
+    return <MapPlaceholder height={height} isLoading={true} />;
   }
 
   return (
@@ -210,17 +204,67 @@ export default function CustomMap({
           gestureHandling: interactive ? 'greedy' : 'none',
         }}
       >
-        {markers.map((m) => (
-          <OverlayView
-            key={m.id}
-            position={{ lat: m.lat, lng: m.lng }}
-            mapPaneName={OverlayView.OVERLAY_MOUSE_TARGET}
+        {useClustering ? (
+          <MarkerClusterer
+            options={{
+              gridSize: 50,
+              maxZoom: 15,
+            }}
           >
-            <div style={{ transform: 'translate(-50%, -100%)' }}>
-              {m.component}
-            </div>
-          </OverlayView>
-        ))}
+            {(clusterer) => (
+              <>
+                {markers.map((m) =>
+                  m.component ? (
+                    <OverlayView
+                      key={m.id}
+                      position={{ lat: m.lat, lng: m.lng }}
+                      mapPaneName={OverlayView.OVERLAY_MOUSE_TARGET}
+                    >
+                      <div
+                        style={{ transform: 'translate(-50%, -100%)' }}
+                        onClick={m.onClick}
+                      >
+                        {m.component}
+                      </div>
+                    </OverlayView>
+                  ) : (
+                    <Marker
+                      key={m.id}
+                      position={{ lat: m.lat, lng: m.lng }}
+                      clusterer={clusterer}
+                      onClick={m.onClick}
+                      title={m.title}
+                    />
+                  )
+                )}
+              </>
+            )}
+          </MarkerClusterer>
+        ) : (
+          markers.map((m) =>
+            m.component ? (
+              <OverlayView
+                key={m.id}
+                position={{ lat: m.lat, lng: m.lng }}
+                mapPaneName={OverlayView.OVERLAY_MOUSE_TARGET}
+              >
+                <div
+                  style={{ transform: 'translate(-50%, -100%)' }}
+                  onClick={m.onClick}
+                >
+                  {m.component}
+                </div>
+              </OverlayView>
+            ) : (
+              <Marker
+                key={m.id}
+                position={{ lat: m.lat, lng: m.lng }}
+                onClick={m.onClick}
+                title={m.title}
+              />
+            )
+          )
+        )}
 
         {children}
       </GoogleMap>

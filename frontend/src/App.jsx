@@ -33,6 +33,7 @@ const Offers = lazy(() => import('./pages/Offers'));
 const DeliveryDashboard = lazy(() => import('./pages/DeliveryDashboard'));
 const Wallet = lazy(() => import('./pages/Wallet'));
 const OwnerPortal = lazy(() => import('./pages/owner/OwnerPortal'));
+const MapsCheck = lazy(() => import('./pages/MapsCheck'));
 
 function PageLoader() {
   return (
@@ -127,6 +128,11 @@ function MainLayout() {
             <Route path="/owner/*" element={
               <ProtectedRoute role="RESTAURANT_OWNER"><OwnerPortal /></ProtectedRoute>
             } />
+
+            {/* Development Diagnostics */}
+            {import.meta.env.DEV && (
+              <Route path="/dev/maps-check" element={<MapsCheck />} />
+            )}
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

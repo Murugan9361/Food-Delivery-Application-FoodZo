@@ -99,15 +99,48 @@ npm run dev
 
 ---
 
-## 🗺️ Google Maps API Key Setup (Optional)
+## 🗺️ Google Maps Integration & Setup Guide
 
-1. Create an API key in [Google Cloud Console](https://console.cloud.google.com) with Maps JavaScript, Places, Directions, and Geocoding APIs enabled.
-2. Create or edit `frontend/.env`:
-```
-VITE_GOOGLE_MAPS_API_KEY=your_google_maps_key
-```
-3. Restart the frontend server (`npm run dev`).
-*(Note: If no key is set, the application automatically uses an interactive coordinate-grid fallback view without errors).*
+### 1. Google Cloud Console Configuration
+1. Open the [Google Cloud Console](https://console.cloud.google.com/).
+2. Create or select your Google Cloud project.
+3. Link an active **Billing Account** (Google Maps Platform requires billing to be enabled; free monthly credit is provided by Google).
+4. Navigate to **APIs & Services > Library** and enable the following 4 APIs:
+   - **Maps JavaScript API** (Interactive rendering, custom HTML markers, overlay views)
+   - **Places API** & **Places API (New)** (Places autocomplete with session tokens and prediction queries)
+   - **Geocoding API** (Reverse address lookup for GPS coordinates and draggable pins)
+   - **Directions API** (Route calculation, distance, duration, and driving polyline)
+5. Navigate to **APIs & Services > Credentials** and edit your API Key:
+   - Under **Application restrictions**, choose **Websites**.
+   - Add your authorized website referrers:
+     - `http://localhost:5173/*`
+     - `http://127.0.0.1:5173/*`
+     - (And your production domain if deploying)
+
+### 2. Environment Configuration
+1. In `food-delivery/frontend/`, copy the example file:
+   ```powershell
+   cd food-delivery\frontend
+   cp .env.example .env
+   ```
+2. Open `.env` and set your key:
+   ```env
+   VITE_GOOGLE_MAPS_API_KEY=your_actual_api_key_here
+   ```
+   *(Note: The key lives ONLY in `frontend/.env`. It is ignored by git and never committed).*
+
+### 3. Verification with Diagnostics Suite (`/dev/maps-check`)
+Start the frontend development server and open:
+👉 **`http://localhost:5173/dev/maps-check`**
+
+The built-in diagnostics suite runs 5 automated checks:
+1. Maps JavaScript API load and DOM map rendering
+2. Places Autocomplete predictions for "Anna Nagar Chennai"
+3. Geocoding reverse lookup for `13.0827, 80.2707`
+4. Directions API route calculation between two points in Chennai
+5. Browser device geolocation permission status & GPS coordinates
+
+*(Note: If no key is set or services fail, FoodZo displays a friendly offline placeholder and allows manual address entry without crashing).*
 
 ---
 

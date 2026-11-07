@@ -4,6 +4,7 @@ import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import CustomMap from '../../components/map/CustomMap';
+import AddressPicker from '../../components/AddressPicker';
 import { RestaurantPin } from '../../components/map/CustomMarkers';
 import api from '../../api';
 import toast from 'react-hot-toast';
@@ -31,6 +32,8 @@ export default function OwnerSettings({ onUpdateProfile }) {
         name: profile.name,
         cuisine: profile.cuisine,
         address: profile.address,
+        lat: profile.lat,
+        lng: profile.lng,
         min_order: Number(profile.min_order),
         prep_time_min: Number(profile.prep_time_min),
         delivery_radius_km: Number(profile.delivery_radius_km),
@@ -121,13 +124,20 @@ export default function OwnerSettings({ onUpdateProfile }) {
         </div>
 
         <div>
-          <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.3rem' }}>
-            Physical Address
+          <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.4rem' }}>
+            Store Location & Address
           </label>
-          <Input
-            value={profile.address}
-            onChange={(e) => setProfile({ ...profile, address: e.target.value })}
-            required
+          <AddressPicker
+            initialAddress={profile.address}
+            initialPos={{ lat: Number(profile.lat) || 13.0827, lng: Number(profile.lng) || 80.2707 }}
+            onSelect={({ address, lat, lng }) => {
+              setProfile((prev) => ({
+                ...prev,
+                address,
+                lat,
+                lng,
+              }));
+            }}
           />
         </div>
 
