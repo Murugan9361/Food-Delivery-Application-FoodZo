@@ -15,10 +15,20 @@ api.interceptors.response.use(
   (res) => res,
   (err) => {
     if (err.response?.status === 401) {
+      const hadToken = Boolean(localStorage.getItem('access'));
       localStorage.removeItem('access');
       localStorage.removeItem('refresh');
       localStorage.removeItem('user');
-      window.location.href = '/login';
+
+      const isAuthRoute =
+        typeof window !== 'undefined' &&
+        (window.location.pathname.startsWith('/login') ||
+         window.location.pathname.startsWith('/register'));
+
+      // Prevent redirect loops: only redirect if an active token expired on a protected action
+      if (hadToken && !isAuthRoute && !err.config?.skipAuthRedirect) {
+        window.location.href = '/login';
+      }
     }
     return Promise.reject(err);
   }

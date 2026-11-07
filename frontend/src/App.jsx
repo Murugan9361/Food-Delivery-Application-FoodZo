@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
 import { ThemeProvider } from './context/ThemeContext';
 import Header from './components/layout/Header';
@@ -51,20 +51,29 @@ function PageLoader() {
 }
 
 function MainLayout() {
+  const { user } = useAuth();
   const [userLocationText, setUserLocationText] = useState('T. Nagar, Chennai');
   const [addressModalOpen, setAddressModalOpen] = useState(false);
   const [locationGateOpen, setLocationGateOpen] = useState(false);
   const { requestLocation, setManualLocation, permissionState, loading: gpsLoading, error: gpsError } = useUserLocation();
 
   useEffect(() => {
-    // Check saved address
+    // Only check saved addresses if user is authenticated
+    const token = localStorage.getItem('access');
+    if (!user || !token) {
+      setUserLocationText('T. Nagar, Chennai');
+      return;
+    }
+
     api.get('addresses/').then((res) => {
-      const def = res.data.find((a) => a.is_default) || res.data[0];
-      if (def) {
-        setUserLocationText(`${def.label} - ${def.address_line.slice(0, 25)}...`);
+      if (Array.isArray(res.data) && res.data.length > 0) {
+        const def = res.data.find((a) => a.is_default) || res.data[0];
+        if (def) {
+          setUserLocationText(`${def.label} - ${def.address_line.slice(0, 25)}...`);
+        }
       }
     }).catch(() => {});
-  }, []);
+  }, [user]);
 
   const handleGpsDetect = async () => {
     const coords = await requestLocation();
