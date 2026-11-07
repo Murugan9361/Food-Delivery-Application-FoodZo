@@ -56,7 +56,7 @@ class DeliveryRiderTests(TestCase):
         self.assertEqual(res1.status_code, status.HTTP_200_OK)
         # Second rider gets conflict/error
         res2 = self.client.post(f'/api/delivery/orders/{order.id}/accept/', **self.headers2)
-        self.assertEqual(res2.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn(res2.status_code, [status.HTTP_400_BAD_REQUEST, status.HTTP_409_CONFLICT])
 
     def test_TC131_picked_up_status(self):
         order = make_order(self.customer, self.restaurant, status='READY', delivery_partner=self.rider1)

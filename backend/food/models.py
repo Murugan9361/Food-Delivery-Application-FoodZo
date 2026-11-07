@@ -19,6 +19,9 @@ class UserProfile(models.Model):
     avatar_url = models.URLField(blank=True)
     is_online = models.BooleanField(default=True)
     referral_code = models.CharField(max_length=12, unique=True, blank=True)
+    current_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    current_lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    last_location_time = models.DateTimeField(null=True, blank=True)
 
     def save(self, *args, **kwargs):
         if not self.referral_code:
@@ -369,6 +372,11 @@ class Order(models.Model):
     rejection_reason = models.TextField(blank=True)
     prep_time_min = models.PositiveIntegerField(null=True, blank=True)
     scheduled_for = models.DateTimeField(null=True, blank=True)
+    dispatch_wave = models.PositiveSmallIntegerField(default=0)
+    alert_rider_near_restaurant = models.BooleanField(default=False)
+    alert_rider_arrived_restaurant = models.BooleanField(default=False)
+    alert_rider_near_customer = models.BooleanField(default=False)
+    alert_rider_arrived_customer = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True, db_index=True)
 
@@ -455,3 +463,26 @@ class SupportTicket(models.Model):
 
     def __str__(self):
         return f"Ticket #{self.id} - {self.issue_type}"
+
+
+class DeliveryOffer(models.Model):
+    STATUS_CHOICES = [
+        ('PENDING', 'Pending'),
+        ('ACCEPTED', 'Accepted'),
+        ('REJECTED', 'Rejected'),
+        ('EXPIRED', 'Expired'),
+        ('CANCELLED', 'Cancelled'),
+    ]
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='delivery_offers')
+    rider = models.ForeignKey(User, on_delete=models.CASCADE, related_name='delivery_offers')
+    wave = models.PositiveSmallIntegerField(default=1)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Offer Order #{self.order_id} -> {self.rider.username} ({self.status})"
+

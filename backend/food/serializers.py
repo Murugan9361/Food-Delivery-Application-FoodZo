@@ -314,6 +314,18 @@ class OrderSerializer(serializers.ModelSerializer):
             'items', 'events', 'review', 'created_at', 'updated_at'
         ]
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # TC262: Customer sees rider only for own active order: hidden otherwise
+        if instance.status in ['DELIVERED', 'CANCELLED', 'REJECTED'] or instance.delivery_partner_id is None:
+            data['partner_lat'] = None
+            data['partner_lng'] = None
+            data['location_updated_at'] = None
+            if instance.status in ['CANCELLED', 'REJECTED']:
+                data['delivery_partner'] = None
+                data['delivery_partner_username'] = None
+        return data
+
 
 class DeliveryOrderSerializer(serializers.ModelSerializer):
     restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
@@ -336,6 +348,25 @@ class DeliveryOrderSerializer(serializers.ModelSerializer):
             'rider_location_source', 'manual_checkin_stage',
             'customer_username', 'items', 'created_at',
         ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        user = request.user if request else None
+
+        # TC260: Rider sees customer phone and live location only after accepting: hidden before
+        is_assigned_to_me = (
+            instance.delivery_partner_id is not None and
+            user is not None and
+            instance.delivery_partner_id == user.id
+        )
+        if not is_assigned_to_me:
+            data['customer_phone'] = None
+            data['customer_live_lat'] = None
+            data['customer_live_lng'] = None
+            data['customer_location_updated_at'] = None
+
+        return data
 
 
 # -------------------------------------------------------------
@@ -411,6 +442,14 @@ class OwnerOrderSerializer(serializers.ModelSerializer):
             'scheduled_for', 'delivery_otp', 'is_manual_location', 'customer_location_source',
             'rider_location_source', 'manual_checkin_stage', 'items', 'created_at', 'updated_at'
         ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # TC263: Owner sees rider phone only after rider accepts: hidden before
+        if instance.delivery_partner_id is None:
+            data['delivery_partner_phone'] = None
+            data['delivery_partner_username'] = None
+        return data
 
 
 class OwnerCouponSerializer(serializers.ModelSerializer):

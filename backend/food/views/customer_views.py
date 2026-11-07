@@ -547,13 +547,29 @@ class OrderCreateView(APIView):
                 'detail': f'Delivery location ({dist_km:.1f} km away) is outside {restaurant.name}\'s delivery radius of {max_radius:.1f} km.'
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Check scheduling
+        # Check scheduling (TC296, TC297)
         scheduled_for = data.get('scheduled_for')
         if scheduled_for:
-            if scheduled_for < timezone.now() + timedelta(minutes=40):
+            if scheduled_for < timezone.now() + timedelta(minutes=30):
                 return Response({
-                    'detail': 'Scheduled delivery must be at least 45 minutes in advance.'
+                    'detail': 'Scheduled delivery must be at least 30 minutes in advance.'
                 }, status=status.HTTP_400_BAD_REQUEST)
+
+            if restaurant.opening_time and restaurant.closing_time:
+                try:
+                    sched_time = scheduled_for.astimezone(timezone.get_current_timezone()).time()
+                except Exception:
+                    sched_time = scheduled_for.time()
+                if restaurant.opening_time <= restaurant.closing_time:
+                    if not (restaurant.opening_time <= sched_time <= restaurant.closing_time):
+                        return Response({
+                            'detail': f'Scheduled delivery time is outside restaurant opening hours ({restaurant.opening_time.strftime("%H:%M")} - {restaurant.closing_time.strftime("%H:%M")}).'
+                        }, status=status.HTTP_400_BAD_REQUEST)
+                else:
+                    if not (sched_time >= restaurant.opening_time or sched_time <= restaurant.closing_time):
+                        return Response({
+                            'detail': f'Scheduled delivery time is outside restaurant opening hours ({restaurant.opening_time.strftime("%H:%M")} - {restaurant.closing_time.strftime("%H:%M")}).'
+                        }, status=status.HTTP_400_BAD_REQUEST)
 
         with transaction.atomic():
             menu_item_ids = [item['menu_item'] for item in data['items']]

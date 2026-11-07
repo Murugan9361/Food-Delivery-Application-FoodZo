@@ -18,24 +18,24 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         # 1. Create superuser admin
-        admin_user, created = User.objects.get_or_create(
+        admin_user, _ = User.objects.get_or_create(
             username='admin', defaults={'email': 'admin@foodzo.com', 'is_staff': True, 'is_superuser': True}
         )
-        if created:
-            admin_user.set_password('admin1234')
-            admin_user.save()
+        admin_user.set_password('admin1234')
+        admin_user.is_staff = True
+        admin_user.is_superuser = True
+        admin_user.save()
         UserProfile.objects.update_or_create(
             user=admin_user,
             defaults={'role': 'ADMIN', 'phone': '9999999999', 'full_name': 'System Administrator'}
         )
 
         # 2. Create demo customer
-        demo_cust, created = User.objects.get_or_create(
+        demo_cust, _ = User.objects.get_or_create(
             username='demo', defaults={'email': 'demo@foodzo.com'}
         )
-        if created:
-            demo_cust.set_password('demo1234')
-            demo_cust.save()
+        demo_cust.set_password('demo1234')
+        demo_cust.save()
         UserProfile.objects.update_or_create(
             user=demo_cust,
             defaults={'role': 'CUSTOMER', 'phone': '9876543210', 'full_name': 'Karthik Raja'}
@@ -51,37 +51,66 @@ class Command(BaseCommand):
                 description='Welcome bonus FoodZo Cash'
             )
 
-        # 3. Create demo delivery partner
-        demo_rider, created = User.objects.get_or_create(
+        # 3. Create demo delivery partners (rider, rider1, rider2)
+        demo_rider, _ = User.objects.get_or_create(
             username='rider', defaults={'email': 'rider@foodzo.com'}
         )
-        if created:
-            demo_rider.set_password('rider1234')
-            demo_rider.save()
+        demo_rider.set_password('rider1234')
+        demo_rider.save()
         UserProfile.objects.update_or_create(
             user=demo_rider,
-            defaults={'role': 'DELIVERY', 'phone': '9876543211', 'full_name': 'Murugan Selvam', 'is_online': True}
+            defaults={
+                'role': 'DELIVERY', 'phone': '9876543211', 'full_name': 'Murugan Selvam',
+                'is_online': True, 'current_lat': Decimal('13.0425'), 'current_lng': Decimal('80.2350'),
+                'last_location_time': timezone.now()
+            }
+        )
+
+        rider1, _ = User.objects.get_or_create(
+            username='rider1', defaults={'email': 'rider1@foodzo.com'}
+        )
+        rider1.set_password('rider1234')
+        rider1.save()
+        UserProfile.objects.update_or_create(
+            user=rider1,
+            defaults={
+                'role': 'DELIVERY', 'phone': '9876543212', 'full_name': 'Senthil Kumar (Rider 1)',
+                'is_online': True, 'current_lat': Decimal('13.0425'), 'current_lng': Decimal('80.2350'),
+                'last_location_time': timezone.now()
+            }
+        )
+
+        rider2, _ = User.objects.get_or_create(
+            username='rider2', defaults={'email': 'rider2@foodzo.com'}
+        )
+        rider2.set_password('rider1234')
+        rider2.save()
+        UserProfile.objects.update_or_create(
+            user=rider2,
+            defaults={
+                'role': 'DELIVERY', 'phone': '9876543213', 'full_name': 'Vignesh Raj (Rider 2)',
+                'is_online': True, 'current_lat': Decimal('13.0450'), 'current_lng': Decimal('80.2380'),
+                'last_location_time': timezone.now()
+            }
         )
 
         # 4. Create Approved Restaurant Owner
-        owner1, created = User.objects.get_or_create(
+        owner1, _ = User.objects.get_or_create(
             username='owner1', defaults={'email': 'owner1@foodzo.com'}
         )
-        if created:
-            owner1.set_password('owner1234')
-            owner1.save()
+        owner1.set_password('owner1234')
+        owner1.save()
         UserProfile.objects.update_or_create(
             user=owner1,
             defaults={'role': 'RESTAURANT_OWNER', 'phone': '9876543220', 'full_name': 'Annamalai Chettiar'}
         )
 
         # 5. Create Pending Restaurant Owner
-        owner2, created = User.objects.get_or_create(
+        owner2, _ = User.objects.get_or_create(
             username='owner2', defaults={'email': 'owner2@foodzo.com'}
         )
-        if created:
-            owner2.set_password('owner2345')
-            owner2.save()
+        owner2.set_password('owner2345')
+        owner2.save()
         UserProfile.objects.update_or_create(
             user=owner2,
             defaults={'role': 'RESTAURANT_OWNER', 'phone': '9876543221', 'full_name': 'Priya Sundaram'}

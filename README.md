@@ -94,8 +94,51 @@ npm run dev
 | **Restaurant Owner (Approved)** | `owner1` | `owner1234` | http://localhost:5173/owner | Owns Anjappar Chettinad, live orders, analytics |
 | **Restaurant Owner (Pending)** | `owner2` | `owner2345` | http://localhost:5173/owner | Demonstrates pending verification screen |
 | **Customer** | `demo` | `demo1234` | http://localhost:5173 | Has ₹200 wallet balance, saved addresses |
-| **Delivery Partner** | `rider` | `rider1234` | http://localhost:5173/delivery | Live GPS trip mode, earnings hub |
+| **Delivery Partner (Primary)** | `rider` | `rider1234` | http://localhost:5173/delivery | Live GPS trip mode, earnings hub |
+| **Delivery Partner (Rider 1)** | `rider1` | `rider1234` | http://localhost:5173/delivery | Competing rider seeded within 2 km of restaurant |
+| **Delivery Partner (Rider 2)** | `rider2` | `rider1234` | http://localhost:5173/delivery | Competing rider for concurrent dispatch testing |
 | **Admin (Superuser)** | `admin` | `admin1234` | http://127.0.0.1:8000/admin | Restaurant approval action & model administration |
+
+---
+
+## 🧪 Comprehensive Automated Test Suite (TC001 - TC310)
+
+FoodZo includes a comprehensive automated test suite covering all **310 test cases** across backend API, frontend components, and Playwright end-to-end browser flows.
+
+### Run All Tests at Once
+In project root:
+```powershell
+# In PowerShell:
+.\run_all_tests.ps1
+
+# Or in Windows Command Prompt:
+run_all_tests.bat
+```
+
+### Run Tests by Layer
+
+#### 1. Backend Django Tests (209 tests across 16 test modules)
+```powershell
+cd food-delivery\backend
+.\venv\Scripts\python.exe manage.py test food.tests
+```
+
+#### 2. Frontend Vitest Tests (23 Unit & Component tests)
+```powershell
+cd food-delivery\frontend
+npm test
+```
+
+#### 3. Playwright Multi-Role End-to-End Tests (9 browser specs)
+*Note: Requires both backend and frontend servers running.*
+```powershell
+cd food-delivery\frontend
+npm run test:e2e
+```
+Or run the dedicated 3-role concurrent order lifecycle spec:
+```powershell
+npx playwright test e2e/order-lifecycle.spec.js
+```
 
 ---
 

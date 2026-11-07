@@ -560,6 +560,33 @@ class OwnerOrderReadyView(APIView):
         return Response({'status': 'READY', 'delivery_otp': order.delivery_otp})
 
 
+class OwnerOrderDispatchView(APIView):
+    """POST /api/owner/orders/<pk>/dispatch/ - Triggers auto-dispatch wave or manual rider dispatch (TC271, TC302, TC303, TC304)."""
+    permission_classes = [IsApprovedRestaurantOwner]
+
+    def post(self, request, pk):
+        r = get_owner_restaurant(request.user)
+        try:
+            order = Order.objects.get(pk=pk, restaurant=r)
+        except Order.DoesNotExist:
+            return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        rider_id = request.data.get('rider_id')
+        wave = int(request.data.get('wave', (order.dispatch_wave or 0) + 1))
+
+        from ..dispatch import dispatch_order_wave, manual_dispatch_rider
+        if rider_id:
+            try:
+                target_rider = User.objects.get(pk=rider_id, profile__role='DELIVERY')
+                result = manual_dispatch_rider(order, target_rider)
+                return Response(result)
+            except User.DoesNotExist:
+                return Response({'detail': 'Rider not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        result = dispatch_order_wave(order, wave=wave)
+        return Response(result)
+
+
 class OwnerOrderExportView(APIView):
     permission_classes = [IsApprovedRestaurantOwner]
 

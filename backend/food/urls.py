@@ -14,7 +14,7 @@ from food.views.customer_views import (
 from food.views.delivery_views import (
     DeliveryOnlineToggleView, AvailableOrdersView, AcceptOrderView,
     DeliveryMyOrdersView, DeliveryStatusView, DeliveryLocationView,
-    DeliveryEarningsView
+    DeliveryEarningsView, DeliveryOffersView
 )
 from food.views.owner_views import (
     OwnerRestaurantView, OwnerRestaurantStatusView, OwnerToggleOpenView,
@@ -23,7 +23,8 @@ from food.views.owner_views import (
     OwnerOrderListView, OwnerOrderAcceptView, OwnerOrderRejectView,
     OwnerOrderPreparingView, OwnerOrderReadyView, OwnerOrderExportView,
     OwnerAnalyticsView, OwnerCouponView, OwnerCouponDetailView,
-    OwnerReviewView, OwnerReviewReplyView, OwnerSettlementView
+    OwnerReviewView, OwnerReviewReplyView, OwnerSettlementView,
+    OwnerOrderDispatchView
 )
 
 urlpatterns = [
@@ -76,6 +77,7 @@ urlpatterns = [
     # Delivery Partner
     path('delivery/online/', DeliveryOnlineToggleView.as_view(), name='delivery-online'),
     path('delivery/available/', AvailableOrdersView.as_view(), name='delivery-available'),
+    path('delivery/offers/', DeliveryOffersView.as_view(), name='delivery-offers'),
     path('delivery/orders/<int:pk>/accept/', AcceptOrderView.as_view(), name='delivery-accept'),
     path('delivery/my-orders/', DeliveryMyOrdersView.as_view(), name='delivery-my-orders'),
     path('delivery/orders/<int:pk>/status/', DeliveryStatusView.as_view(), name='delivery-status'),
@@ -98,6 +100,7 @@ urlpatterns = [
     path('owner/orders/<int:pk>/reject/', OwnerOrderRejectView.as_view(), name='owner-order-reject'),
     path('owner/orders/<int:pk>/preparing/', OwnerOrderPreparingView.as_view(), name='owner-order-preparing'),
     path('owner/orders/<int:pk>/ready/', OwnerOrderReadyView.as_view(), name='owner-order-ready'),
+    path('owner/orders/<int:pk>/dispatch/', OwnerOrderDispatchView.as_view(), name='owner-order-dispatch'),
     path('owner/orders/export/', OwnerOrderExportView.as_view(), name='owner-orders-export'),
     path('owner/analytics/', OwnerAnalyticsView.as_view(), name='owner-analytics'),
     path('owner/coupons/', OwnerCouponView.as_view(), name='owner-coupons'),
