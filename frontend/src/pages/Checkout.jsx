@@ -1,0 +1,454 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import {
+  MapPin, Plus, CreditCard, Smartphone, Banknote, ShieldCheck,
+  CheckCircle2, AlertCircle, ArrowLeft
+} from 'lucide-react';
+import api from '../api';
+import { useCart } from '../context/CartContext';
+import AddressPicker from '../components/AddressPicker';
+import Button from '../components/ui/Button';
+import Modal from '../components/ui/Modal';
+import toast from 'react-hot-toast';
+
+export default function Checkout() {
+  const { cart, clearCart, total } = useCart();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const couponCode = location.state?.couponCode || '';
+  const tip = location.state?.tip || 0;
+  const instructions = location.state?.instructions || '';
+
+  // Saved Addresses
+  const [addresses, setAddresses] = useState([]);
+  const [selectedAddressId, setSelectedAddressId] = useState(null);
+  const [phone, setPhone] = useState('9876543210');
+  const [loading, setLoading] = useState(false);
+
+  // New Address Modal state
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [newLabel, setNewLabel] = useState('Home');
+  const [newAddressText, setNewAddressText] = useState('');
+  const [newLandmark, setNewLandmark] = useState('');
+  const [newCoords, setNewCoords] = useState({ lat: 13.0418, lng: 80.2341 });
+
+  // Payment method
+  const [paymentMethod, setPaymentMethod] = useState('COD');
+
+  // Fetch user addresses
+  const loadAddresses = useCallback(async () => {
+    try {
+      const res = await api.get('addresses/');
+      setAddresses(res.data);
+      const def = res.data.find((a) => a.is_default) || res.data[0];
+      if (def) setSelectedAddressId(def.id);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAddresses();
+  }, [loadAddresses]);
+
+  if (cart.items.length === 0) {
+    navigate('/cart');
+    return null;
+  }
+
+  const handleCreateAddress = async (e) => {
+    e.preventDefault();
+    if (!newAddressText || !newCoords.lat) {
+      toast.error('Please select an address location on the map');
+      return;
+    }
+    try {
+      const res = await api.post('addresses/', {
+        label: newLabel,
+        address_line: newAddressText,
+        landmark: newLandmark,
+        lat: newCoords.lat,
+        lng: newCoords.lng,
+        is_default: addresses.length === 0,
+      });
+      toast.success('Address saved!');
+      setAddModalOpen(false);
+      await loadAddresses();
+      setSelectedAddressId(res.data.id);
+    } catch {
+      toast.error('Could not save address');
+    }
+  };
+
+  const handlePlaceOrder = async () => {
+    if (!selectedAddressId) {
+      toast.error('Please select or add a delivery address');
+      return;
+    }
+    if (!phone.trim()) {
+      toast.error('Please provide a contact phone number');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const payload = {
+        restaurant: cart.restaurantId,
+        address_id: selectedAddressId,
+        phone,
+        coupon_code: couponCode,
+        tip,
+        payment_method: paymentMethod,
+        instructions,
+        items: cart.items.map((i) => ({ menu_item: i.id, quantity: i.qty })),
+      };
+
+      const res = await api.post('orders/create/', payload);
+      clearCart();
+      toast.success('Order placed successfully! 🎉');
+      navigate(`/order-success/${res.data.id}`, { state: { order: res.data } });
+    } catch (err) {
+      const data = err.response?.data;
+      const msg = typeof data === 'object' ? Object.values(data).flat().join(' ') : 'Failed to place order';
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const selectedAddr = addresses.find((a) => a.id === selectedAddressId);
+
+  return (
+    <div style={{ maxWidth: 860, margin: '0 auto', paddingBottom: '6rem' }}>
+      <button
+        type="button"
+        onClick={() => navigate('/cart')}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 6,
+          color: 'var(--muted)',
+          fontSize: '0.88rem',
+          fontWeight: 600,
+          marginBottom: '1rem',
+          cursor: 'pointer',
+        }}
+      >
+        <ArrowLeft size={16} /> Back to Cart
+      </button>
+
+      <h1 style={{ fontSize: '1.75rem', marginBottom: '1.5rem' }}>Checkout</h1>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '2rem' }}>
+        {/* Left Column: Address & Payment */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          {/* 1. Address Section */}
+          <div
+            style={{
+              background: 'var(--surface)',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border)',
+              padding: '1.25rem',
+              boxShadow: 'var(--shadow-sm)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <MapPin size={18} color="var(--primary)" /> Delivery Address
+              </h3>
+              <button
+                type="button"
+                onClick={() => setAddModalOpen(true)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  color: 'var(--primary)',
+                  fontWeight: 700,
+                  fontSize: '0.85rem',
+                  cursor: 'pointer',
+                }}
+              >
+                <Plus size={15} /> Add New
+              </button>
+            </div>
+
+            {addresses.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '1.5rem 0' }}>
+                <p style={{ color: 'var(--muted)', fontSize: '0.9rem', marginBottom: 12 }}>
+                  You don't have any saved addresses yet.
+                </p>
+                <Button variant="outline" size="sm" onClick={() => setAddModalOpen(true)}>
+                  Add Delivery Address
+                </Button>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {addresses.map((addr) => {
+                  const isSelected = selectedAddressId === addr.id;
+                  return (
+                    <div
+                      key={addr.id}
+                      onClick={() => setSelectedAddressId(addr.id)}
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: 'var(--radius-sm)',
+                        border: isSelected ? '2px solid var(--primary)' : '1px solid var(--border)',
+                        background: isSelected ? 'var(--primary-light)' : 'var(--surface)',
+                        cursor: 'pointer',
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+                        <strong style={{ fontSize: '0.92rem', color: isSelected ? 'var(--primary-dark)' : 'var(--ink)' }}>
+                          {addr.label}
+                        </strong>
+                        {isSelected && <CheckCircle2 size={16} color="var(--primary)" />}
+                      </div>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--muted)', lineHeight: 1.4 }}>
+                        {addr.address_line}
+                        {addr.landmark && ` (Near ${addr.landmark})`}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Contact Phone */}
+            <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid var(--border)' }}>
+              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: 4 }}>
+                Phone Number for Delivery Updates
+              </label>
+              <input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="e.g. 9876543210"
+                required
+              />
+            </div>
+          </div>
+
+          {/* 2. Payment Method Selector */}
+          <div
+            style={{
+              background: 'var(--surface)',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border)',
+              padding: '1.25rem',
+              boxShadow: 'var(--shadow-sm)',
+            }}
+          >
+            <h3 style={{ fontSize: '1.1rem', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <CreditCard size={18} color="var(--primary)" /> Payment Method
+            </h3>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {[
+                { id: 'COD', label: 'Cash on Delivery (COD)', desc: 'Pay with cash or UPI upon delivery', icon: Banknote },
+                { id: 'UPI', label: 'Instant UPI (Test Mode)', desc: 'Google Pay / PhonePe / Paytm mock gateway', icon: Smartphone, testMode: true },
+                { id: 'CARD', label: 'Debit / Credit Card (Test Mode)', desc: 'Mock card transaction with 1-click test checkout', icon: CreditCard, testMode: true },
+              ].map((m) => {
+                const isSelected = paymentMethod === m.id;
+                const Icon = m.icon;
+                return (
+                  <div
+                    key={m.id}
+                    onClick={() => setPaymentMethod(m.id)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '12px 14px',
+                      borderRadius: 'var(--radius-sm)',
+                      border: isSelected ? '2px solid var(--primary)' : '1px solid var(--border)',
+                      background: isSelected ? 'var(--primary-light)' : 'var(--surface)',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                      <div
+                        style={{
+                          width: 38,
+                          height: 38,
+                          borderRadius: '50%',
+                          background: isSelected ? 'var(--primary)' : 'var(--border)',
+                          color: isSelected ? '#FFFFFF' : 'var(--ink)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Icon size={18} />
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{m.label}</div>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>{m.desc}</div>
+                      </div>
+                    </div>
+
+                    {isSelected && <CheckCircle2 size={18} color="var(--primary)" />}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div
+              style={{
+                marginTop: 12,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: '0.75rem',
+                color: 'var(--muted)',
+              }}
+            >
+              <ShieldCheck size={14} color="var(--success)" />
+              <span>Safe and secure payments. Test mode endpoints simulate live transactions.</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Column: Order Summary & Place Order */}
+        <div>
+          <div
+            style={{
+              background: 'var(--surface)',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border)',
+              padding: '1.25rem',
+              boxShadow: 'var(--shadow-sm)',
+              position: 'sticky',
+              top: 'calc(var(--header-height) + 16px)',
+            }}
+          >
+            <h3 style={{ fontSize: '1.1rem', marginBottom: 12 }}>Order Summary</h3>
+            <div style={{ fontSize: '0.85rem', color: 'var(--muted)', marginBottom: 12 }}>
+              From <strong>{cart.restaurantName}</strong>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
+              {cart.items.map((item) => (
+                <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem' }}>
+                  <span>{item.name} × {item.qty}</span>
+                  <span style={{ fontWeight: 600 }}>₹{(item.price * item.qty).toFixed(2)}</span>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ height: 1, background: 'var(--border)', margin: '10px 0' }} />
+
+            {couponCode && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: 'var(--success)', fontWeight: 600, marginBottom: 6 }}>
+                <span>Coupon ({couponCode})</span>
+                <span>Active</span>
+              </div>
+            )}
+
+            {tip > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: 6 }}>
+                <span style={{ color: 'var(--muted)' }}>Rider Tip</span>
+                <span>₹{tip.toFixed(2)}</span>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.15rem', fontWeight: 800, marginTop: 10, marginBottom: 18 }}>
+              <span>Total Payable</span>
+              <span style={{ color: 'var(--primary)' }}>₹{total.toFixed(2)}</span>
+            </div>
+
+            <Button
+              variant="primary"
+              size="lg"
+              fullWidth
+              loading={loading}
+              onClick={handlePlaceOrder}
+              style={{ fontWeight: 800, letterSpacing: '0.3px' }}
+            >
+              {loading ? 'Placing Order...' : `Pay & Place Order → ₹${total.toFixed(2)}`}
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Add New Address Modal with Map Picker */}
+      <Modal
+        isOpen={addModalOpen}
+        onClose={() => setAddModalOpen(false)}
+        title="Add Delivery Address"
+        maxWidth="580px"
+      >
+        <form onSubmit={handleCreateAddress}>
+          <div style={{ display: 'flex', gap: 10, marginBottom: '1rem' }}>
+            {['Home', 'Work', 'Other'].map((lbl) => (
+              <button
+                key={lbl}
+                type="button"
+                onClick={() => setNewLabel(lbl)}
+                style={{
+                  flex: 1,
+                  padding: '8px 12px',
+                  borderRadius: 'var(--radius-pill)',
+                  border: newLabel === lbl ? '1.5px solid var(--primary)' : '1px solid var(--border)',
+                  background: newLabel === lbl ? 'var(--primary-light)' : 'var(--surface)',
+                  color: newLabel === lbl ? 'var(--primary)' : 'var(--ink)',
+                  fontWeight: 700,
+                  fontSize: '0.88rem',
+                  cursor: 'pointer',
+                }}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ marginBottom: '1rem' }}>
+            <AddressPicker
+              onSelect={(loc) => {
+                setNewAddressText(loc.address);
+                setNewCoords({ lat: loc.lat, lng: loc.lng });
+              }}
+            />
+          </div>
+
+          <div style={{ marginBottom: '1rem' }}>
+            <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: 4 }}>
+              House / Flat / Street Name
+            </label>
+            <input
+              type="text"
+              value={newAddressText}
+              onChange={(e) => setNewAddressText(e.target.value)}
+              placeholder="e.g. Flat 402, Royal Residency, Gandhi Rd"
+              required
+            />
+          </div>
+
+          <div style={{ marginBottom: '1.5rem' }}>
+            <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: 4 }}>
+              Landmark (Optional)
+            </label>
+            <input
+              type="text"
+              value={newLandmark}
+              onChange={(e) => setNewLandmark(e.target.value)}
+              placeholder="e.g. Near Metro Station / Behind Temple"
+            />
+          </div>
+
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+            <Button variant="outline" onClick={() => setAddModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" type="submit">
+              Save Address
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

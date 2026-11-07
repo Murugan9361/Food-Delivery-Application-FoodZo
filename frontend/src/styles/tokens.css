@@ -1,0 +1,89 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Poppins:wght@500;600;700;800&display=swap');
+
+:root {
+  /* Brand Tokens */
+  --primary: #FF6B35;
+  --primary-dark: #E5551F;
+  --primary-light: #FFF0EB;
+  --primary-glow: rgba(255, 107, 53, 0.25);
+
+  --ink: #1C1C28;
+  --ink-secondary: #434455;
+  --muted: #6B7280;
+  --muted-light: #9CA3AF;
+
+  --bg: #FAFAFB;
+  --surface: #FFFFFF;
+  --surface-raised: #FFFFFF;
+  --border: #ECECF1;
+  --border-focus: #FF6B35;
+
+  /* Semantic Feedback */
+  --success: #1BA672;
+  --success-bg: #E8F7F0;
+  --warning: #F5A623;
+  --warning-bg: #FEF6E9;
+  --danger: #E5484D;
+  --danger-bg: #FEECEE;
+  --star: #F5B301;
+
+  /* Elevation / Shadows */
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-md: 0 4px 14px rgba(28, 28, 40, 0.08);
+  --shadow-lg: 0 10px 30px rgba(28, 28, 40, 0.12);
+  --shadow-lift: 0 12px 28px -6px rgba(255, 107, 53, 0.2);
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  /* Fonts */
+  --font-heading: 'Poppins', system-ui, -apple-system, sans-serif;
+  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+
+  /* Spacing Scale (8px) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Layout */
+  --header-height: 72px;
+  --bottom-nav-height: 64px;
+  --max-content-width: 1200px;
+}
+
+[data-theme='dark'] {
+  --ink: #F9FAFB;
+  --ink-secondary: #D1D5DB;
+  --muted: #9CA3AF;
+  --muted-light: #6B7280;
+
+  --bg: #0F1015;
+  --surface: #181920;
+  --surface-raised: #22232E;
+  --border: #2A2B37;
+  --border-focus: #FF6B35;
+
+  --primary-light: rgba(255, 107, 53, 0.15);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+

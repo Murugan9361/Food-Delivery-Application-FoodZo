@@ -1,0 +1,417 @@
+from rest_framework import serializers
+from django.contrib.auth.models import User
+from decimal import Decimal
+from .models import (
+    UserProfile, Restaurant, MenuItem, Order, OrderItem,
+    Coupon, Address, Favorite, Review, OrderEvent,
+    MenuCategory, ItemVariant, AddonGroup, Addon,
+    Collection, Wallet, WalletTransaction, Notification, SupportTicket
+)
+
+
+class RegisterSerializer(serializers.Serializer):
+    username = serializers.CharField(max_length=150)
+    email = serializers.EmailField()
+    password = serializers.CharField(write_only=True, min_length=6)
+    role = serializers.ChoiceField(choices=['CUSTOMER', 'DELIVERY', 'RESTAURANT_OWNER'])
+    phone = serializers.CharField(max_length=15, required=False, allow_blank=True)
+    full_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+
+    def validate_username(self, value):
+        if User.objects.filter(username=value).exists():
+            raise serializers.ValidationError("Username already taken.")
+        return value
+
+    def validate_email(self, value):
+        if User.objects.filter(email=value).exists():
+            raise serializers.ValidationError("Email already registered.")
+        return value
+
+    def create(self, validated_data):
+        role = validated_data.pop('role')
+        phone = validated_data.pop('phone', '')
+        full_name = validated_data.pop('full_name', '')
+        user = User.objects.create_user(
+            username=validated_data['username'],
+            email=validated_data['email'],
+            password=validated_data['password'],
+        )
+        UserProfile.objects.create(user=user, role=role, phone=phone, full_name=full_name)
+        return user
+
+
+class UserProfileSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(source='user.username', read_only=True)
+    email = serializers.CharField(source='user.email', read_only=True)
+
+    class Meta:
+        model = UserProfile
+        fields = ['username', 'email', 'role', 'phone', 'full_name', 'avatar_url', 'is_online', 'referral_code']
+
+
+class ItemVariantSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ItemVariant
+        fields = ['id', 'name', 'price']
+
+
+class AddonSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Addon
+        fields = ['id', 'name', 'price', 'is_available']
+
+
+class AddonGroupSerializer(serializers.ModelSerializer):
+    addons = AddonSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = AddonGroup
+        fields = ['id', 'name', 'min_select', 'max_select', 'addons']
+
+
+class MenuItemSerializer(serializers.ModelSerializer):
+    variants = ItemVariantSerializer(many=True, read_only=True)
+    addon_groups = AddonGroupSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = MenuItem
+        fields = [
+            'id', 'name', 'description', 'price', 'is_veg', 'food_type',
+            'spice_level', 'category', 'menu_category', 'is_bestseller',
+            'image_url', 'image', 'is_available', 'prep_time_min',
+            'sort_order', 'variants', 'addon_groups'
+        ]
+
+
+class MenuCategorySerializer(serializers.ModelSerializer):
+    items = MenuItemSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = MenuCategory
+        fields = ['id', 'name', 'sort_order', 'items']
+
+
+class RestaurantListSerializer(serializers.ModelSerializer):
+    is_favorite = serializers.SerializerMethodField()
+    distance_km = serializers.SerializerMethodField()
+    delivery_eta_minutes = serializers.SerializerMethodField()
+    is_serviceable = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Restaurant
+        fields = [
+            'id', 'name', 'slug', 'cuisine', 'cuisines', 'address', 'image_url', 'banner_url',
+            'logo', 'banner', 'lat', 'lng', 'is_open', 'is_accepting_orders', 'is_pure_veg',
+            'avg_rating', 'rating_count', 'delivery_time_min', 'price_for_two', 'offer_text',
+            'min_order', 'delivery_radius_km', 'is_favorite', 'distance_km',
+            'delivery_eta_minutes', 'is_serviceable'
+        ]
+
+    def get_is_favorite(self, obj):
+        request = self.context.get('request')
+        if request and request.user.is_authenticated:
+            favs = getattr(request, '_cached_user_favs', None)
+            if favs is not None:
+                return obj.id in favs
+            return Favorite.objects.filter(user=request.user, restaurant=obj).exists()
+        return False
+
+    def get_distance_km(self, obj):
+        return getattr(obj, '_computed_distance', None)
+
+    def get_delivery_eta_minutes(self, obj):
+        dist = getattr(obj, '_computed_distance', None)
+        if dist is not None:
+            # 15 min base + 3 min per km
+            return int(15 + (dist * 3))
+        return obj.delivery_time_min
+
+    def get_is_serviceable(self, obj):
+        dist = getattr(obj, '_computed_distance', None)
+        if dist is not None:
+            radius = float(obj.delivery_radius_km or 7)
+            return dist <= radius
+        return True
+
+
+class ReviewSerializer(serializers.ModelSerializer):
+    user_name = serializers.CharField(source='user.username', read_only=True)
+
+    class Meta:
+        model = Review
+        fields = [
+            'id', 'user_name', 'restaurant_rating', 'rider_rating',
+            'comment', 'owner_reply', 'replied_at', 'created_at'
+        ]
+
+
+class RestaurantDetailSerializer(serializers.ModelSerializer):
+    categories = serializers.SerializerMethodField()
+    bestsellers = serializers.SerializerMethodField()
+    is_favorite = serializers.SerializerMethodField()
+    reviews = serializers.SerializerMethodField()
+    distance_km = serializers.SerializerMethodField()
+    is_serviceable = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Restaurant
+        fields = [
+            'id', 'name', 'slug', 'cuisine', 'cuisines', 'address', 'image_url', 'banner_url',
+            'logo', 'banner', 'lat', 'lng', 'is_open', 'is_accepting_orders', 'is_pure_veg',
+            'avg_rating', 'rating_count', 'delivery_time_min', 'price_for_two', 'offer_text',
+            'min_order', 'delivery_radius_km', 'is_favorite', 'distance_km', 'is_serviceable',
+            'bestsellers', 'categories', 'reviews'
+        ]
+
+    def get_is_favorite(self, obj):
+        request = self.context.get('request')
+        if request and request.user.is_authenticated:
+            return Favorite.objects.filter(user=request.user, restaurant=obj).exists()
+        return False
+
+    def get_distance_km(self, obj):
+        return getattr(obj, '_computed_distance', None)
+
+    def get_is_serviceable(self, obj):
+        dist = getattr(obj, '_computed_distance', None)
+        if dist is not None:
+            radius = float(obj.delivery_radius_km or 7)
+            return dist <= radius
+        return True
+
+    def get_bestsellers(self, obj):
+        items = obj.items.filter(is_available=True, is_bestseller=True).prefetch_related('variants', 'addon_groups__addons')
+        return MenuItemSerializer(items, many=True).data
+
+    def get_categories(self, obj):
+        # Prefer MenuCategory relations if any exist
+        menu_cats = obj.categories.prefetch_related('items__variants', 'items__addon_groups__addons')
+        if menu_cats.exists():
+            return [
+                {
+                    'id': cat.id,
+                    'category': cat.name,
+                    'items': MenuItemSerializer(cat.items.filter(is_available=True), many=True).data
+                }
+                for cat in menu_cats
+            ]
+        # Fallback to category text grouping
+        items = obj.items.filter(is_available=True).prefetch_related('variants', 'addon_groups__addons')
+        grouped = {}
+        for item in items:
+            grouped.setdefault(item.category, []).append(item)
+        return [
+            {'id': idx + 1, 'category': cat, 'items': MenuItemSerializer(cat_items, many=True).data}
+            for idx, (cat, cat_items) in enumerate(grouped.items())
+        ]
+
+    def get_reviews(self, obj):
+        revs = obj.reviews.select_related('user').order_by('-created_at')[:5]
+        return ReviewSerializer(revs, many=True).data
+
+
+class CouponSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Coupon
+        fields = [
+            'id', 'code', 'description', 'discount_type', 'value', 'min_order',
+            'max_discount', 'first_order_only', 'is_active', 'restaurant'
+        ]
+
+
+class AddressSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Address
+        fields = ['id', 'label', 'address_line', 'landmark', 'lat', 'lng', 'is_default']
+
+
+class OrderItemSerializer(serializers.ModelSerializer):
+    menu_item_name = serializers.CharField(source='menu_item.name', read_only=True)
+    is_veg = serializers.BooleanField(source='menu_item.is_veg', read_only=True)
+
+    class Meta:
+        model = OrderItem
+        fields = [
+            'id', 'menu_item', 'menu_item_name', 'is_veg',
+            'quantity', 'price', 'unit_price', 'variant_name', 'addons'
+        ]
+
+
+class OrderEventSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OrderEvent
+        fields = ['status', 'created_at']
+
+
+class OrderCreateItemSerializer(serializers.Serializer):
+    menu_item = serializers.IntegerField()
+    quantity = serializers.IntegerField(min_value=1)
+    variant_name = serializers.CharField(required=False, allow_blank=True, default='')
+    addons = serializers.ListField(child=serializers.DictField(), required=False, default=list)
+
+
+class OrderCreateSerializer(serializers.Serializer):
+    restaurant = serializers.IntegerField()
+    address_id = serializers.IntegerField(required=False, allow_null=True)
+    address = serializers.CharField(required=False, allow_blank=True)
+    phone = serializers.CharField(max_length=15)
+    dest_lat = serializers.DecimalField(max_digits=9, decimal_places=6, required=False, allow_null=True)
+    dest_lng = serializers.DecimalField(max_digits=9, decimal_places=6, required=False, allow_null=True)
+    coupon_code = serializers.CharField(required=False, allow_blank=True)
+    tip = serializers.DecimalField(max_digits=7, decimal_places=2, default=Decimal('0.00'), min_value=Decimal('0.00'))
+    payment_method = serializers.ChoiceField(choices=['COD', 'UPI', 'CARD', 'WALLET'], default='COD')
+    instructions = serializers.CharField(required=False, allow_blank=True)
+    scheduled_for = serializers.DateTimeField(required=False, allow_null=True)
+    items = OrderCreateItemSerializer(many=True, min_length=1)
+
+
+class OrderSerializer(serializers.ModelSerializer):
+    items = OrderItemSerializer(many=True, read_only=True)
+    events = OrderEventSerializer(many=True, read_only=True)
+    review = ReviewSerializer(read_only=True)
+    restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
+    restaurant_lat = serializers.DecimalField(source='restaurant.lat', max_digits=9, decimal_places=6, read_only=True)
+    restaurant_lng = serializers.DecimalField(source='restaurant.lng', max_digits=9, decimal_places=6, read_only=True)
+    delivery_partner_username = serializers.CharField(source='delivery_partner.username', read_only=True, allow_null=True)
+
+    class Meta:
+        model = Order
+        fields = [
+            'id', 'restaurant', 'restaurant_name', 'restaurant_lat', 'restaurant_lng',
+            'address', 'phone', 'dest_lat', 'dest_lng',
+            'subtotal', 'delivery_fee', 'tax', 'platform_fee', 'discount', 'tip', 'total',
+            'coupon_code', 'payment_method', 'payment_status', 'instructions',
+            'status', 'delivery_partner', 'delivery_partner_username',
+            'partner_lat', 'partner_lng', 'location_updated_at',
+            'customer_live_lat', 'customer_live_lng', 'customer_location_updated_at',
+            'estimated_minutes', 'accepted_at', 'delivered_at', 'rejection_reason',
+            'prep_time_min', 'scheduled_for', 'items', 'events', 'review', 'created_at',
+            'updated_at'
+        ]
+
+
+class DeliveryOrderSerializer(serializers.ModelSerializer):
+    restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
+    restaurant_lat = serializers.DecimalField(source='restaurant.lat', max_digits=9, decimal_places=6, read_only=True)
+    restaurant_lng = serializers.DecimalField(source='restaurant.lng', max_digits=9, decimal_places=6, read_only=True)
+    restaurant_address = serializers.CharField(source='restaurant.address', read_only=True)
+    customer_username = serializers.CharField(source='user.username', read_only=True)
+    customer_phone = serializers.CharField(source='phone', read_only=True)
+    items = OrderItemSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Order
+        fields = [
+            'id', 'restaurant', 'restaurant_name', 'restaurant_lat', 'restaurant_lng',
+            'restaurant_address', 'address', 'customer_phone', 'instructions',
+            'dest_lat', 'dest_lng', 'total', 'rider_payout', 'status',
+            'partner_lat', 'partner_lng', 'location_updated_at',
+            'customer_live_lat', 'customer_live_lng', 'customer_location_updated_at',
+            'customer_username', 'items', 'created_at',
+        ]
+
+
+# -------------------------------------------------------------
+# Restaurant Owner Serializers
+# -------------------------------------------------------------
+class OwnerRestaurantSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Restaurant
+        fields = [
+            'id', 'name', 'slug', 'cuisine', 'cuisines', 'address', 'image_url',
+            'banner_url', 'logo', 'banner', 'lat', 'lng', 'is_open',
+            'is_approved', 'is_accepting_orders', 'is_pure_veg', 'avg_rating',
+            'rating_count', 'delivery_time_min', 'price_for_two', 'offer_text',
+            'opening_time', 'closing_time', 'min_order', 'prep_time_min',
+            'delivery_radius_km', 'commission_percent'
+        ]
+        read_only_fields = ['id', 'slug', 'is_approved', 'avg_rating', 'rating_count', 'commission_percent']
+
+
+class OwnerMenuItemSerializer(serializers.ModelSerializer):
+    variants = ItemVariantSerializer(many=True, read_only=True)
+    addon_groups = AddonGroupSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = MenuItem
+        fields = [
+            'id', 'name', 'description', 'price', 'is_veg', 'food_type',
+            'spice_level', 'category', 'menu_category', 'is_bestseller',
+            'image_url', 'image', 'is_available', 'prep_time_min',
+            'sort_order', 'variants', 'addon_groups'
+        ]
+
+
+class OwnerOrderSerializer(serializers.ModelSerializer):
+    items = OrderItemSerializer(many=True, read_only=True)
+    customer_username = serializers.CharField(source='user.username', read_only=True)
+    delivery_partner_username = serializers.CharField(source='delivery_partner.username', read_only=True, allow_null=True)
+
+    class Meta:
+        model = Order
+        fields = [
+            'id', 'customer_username', 'phone', 'address', 'dest_lat', 'dest_lng',
+            'subtotal', 'delivery_fee', 'tax', 'platform_fee', 'discount', 'tip', 'total',
+            'restaurant_earning', 'commission_amount', 'coupon_code', 'payment_method',
+            'payment_status', 'instructions', 'status', 'delivery_partner_username',
+            'prep_time_min', 'accepted_at', 'rejection_reason', 'scheduled_for',
+            'items', 'created_at', 'updated_at'
+        ]
+
+
+class OwnerCouponSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Coupon
+        fields = [
+            'id', 'code', 'description', 'discount_type', 'value', 'min_order',
+            'max_discount', 'valid_from', 'valid_to', 'is_active', 'first_order_only'
+        ]
+
+
+class OwnerReviewSerializer(serializers.ModelSerializer):
+    user_name = serializers.CharField(source='user.username', read_only=True)
+    order_id = serializers.IntegerField(source='order.id', read_only=True)
+
+    class Meta:
+        model = Review
+        fields = [
+            'id', 'order_id', 'user_name', 'restaurant_rating', 'rider_rating',
+            'comment', 'owner_reply', 'replied_at', 'created_at'
+        ]
+
+
+# -------------------------------------------------------------
+# Wallet, Notification, Collection Serializers
+# -------------------------------------------------------------
+class WalletTransactionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WalletTransaction
+        fields = ['id', 'amount', 'type', 'description', 'created_at']
+
+
+class WalletSerializer(serializers.ModelSerializer):
+    transactions = WalletTransactionSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Wallet
+        fields = ['balance', 'transactions']
+
+
+class NotificationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Notification
+        fields = ['id', 'title', 'body', 'order', 'is_read', 'created_at']
+
+
+class CollectionSerializer(serializers.ModelSerializer):
+    restaurants_count = serializers.IntegerField(source='restaurants.count', read_only=True)
+
+    class Meta:
+        model = Collection
+        fields = ['id', 'name', 'slug', 'description', 'image', 'sort_order', 'restaurants_count']
+
+
+class SupportTicketSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SupportTicket
+        fields = ['id', 'order', 'issue_type', 'message', 'status', 'created_at']

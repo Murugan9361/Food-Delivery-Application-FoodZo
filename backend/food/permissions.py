@@ -1,0 +1,55 @@
+from rest_framework.permissions import BasePermission
+from .models import Restaurant
+
+
+class IsCustomer(BasePermission):
+    message = "Access denied. This endpoint is for customers only."
+
+    def has_permission(self, request, view):
+        return (
+            request.user.is_authenticated and
+            hasattr(request.user, 'profile') and
+            request.user.profile.role == 'CUSTOMER'
+        )
+
+
+class IsDeliveryPartner(BasePermission):
+    message = "Access denied. This endpoint is for delivery partners only."
+
+    def has_permission(self, request, view):
+        return (
+            request.user.is_authenticated and
+            hasattr(request.user, 'profile') and
+            request.user.profile.role == 'DELIVERY'
+        )
+
+
+class IsRestaurantOwner(BasePermission):
+    message = "Access denied. This endpoint is for restaurant owners only."
+
+    def has_permission(self, request, view):
+        if not (request.user.is_authenticated and hasattr(request.user, 'profile')):
+            return False
+        if request.user.profile.role != 'RESTAURANT_OWNER':
+            return False
+        return True
+
+
+class IsApprovedRestaurantOwner(BasePermission):
+    message = "Your restaurant is pending approval by admin."
+
+    def has_permission(self, request, view):
+        if not (request.user.is_authenticated and hasattr(request.user, 'profile')):
+            return False
+        if request.user.profile.role != 'RESTAURANT_OWNER':
+            return False
+        # Check if they own an approved restaurant
+        try:
+            restaurant = Restaurant.objects.get(owner=request.user)
+            if not restaurant.is_approved:
+                self.message = "Your restaurant is pending approval by admin."
+                return False
+        except Restaurant.DoesNotExist:
+            self.message = "No restaurant found for this account."
+            return False
+        return True
