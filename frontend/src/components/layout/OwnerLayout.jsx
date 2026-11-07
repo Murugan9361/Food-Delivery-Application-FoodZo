@@ -11,15 +11,30 @@ import { APP_NAME } from '../../config';
 import api from '../../api';
 import toast from 'react-hot-toast';
 
-const navItems = [
-  { to: '/owner', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/owner/menu', label: 'Menu Catalog', icon: UtensilsCrossed },
-  { to: '/owner/orders', label: 'Live Orders', icon: ShoppingBag, badgeKey: 'orders' },
-  { to: '/owner/offers', label: 'Coupons & Offers', icon: Tag },
-  { to: '/owner/reviews', label: 'Customer Reviews', icon: Star },
-  { to: '/owner/analytics', label: 'Analytics', icon: BarChart2 },
-  { to: '/owner/settlements', label: 'Settlements', icon: DollarSign },
-  { to: '/owner/settings', label: 'Store Settings', icon: Settings },
+const navSections = [
+  {
+    title: 'Operations',
+    items: [
+      { to: '/owner', label: 'Overview', icon: LayoutDashboard, end: true },
+      { to: '/owner/orders', label: 'Live Orders', icon: ShoppingBag, badgeKey: 'orders' },
+      { to: '/owner/menu', label: 'Menu Catalog', icon: UtensilsCrossed },
+    ],
+  },
+  {
+    title: 'Growth & Finance',
+    items: [
+      { to: '/owner/offers', label: 'Coupons & Offers', icon: Tag },
+      { to: '/owner/reviews', label: 'Customer Reviews', icon: Star },
+      { to: '/owner/analytics', label: 'Analytics', icon: BarChart2 },
+      { to: '/owner/settlements', label: 'Settlements', icon: DollarSign },
+    ],
+  },
+  {
+    title: 'Configuration',
+    items: [
+      { to: '/owner/settings', label: 'Store Settings', icon: Settings },
+    ],
+  },
 ];
 
 export default function OwnerLayout({ children, restaurantName, isAcceptingOrders, onToggleOpen }) {
@@ -115,123 +130,170 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
         </div>
 
         {/* Scrollable Nav Area */}
-        <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', padding: '0.75rem 0.75rem' }}>
-          <nav style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.end}
-                  style={({ isActive }) => ({
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '0.65rem 0.85rem',
-                    borderRadius: 'var(--radius-md)',
-                    textDecoration: 'none',
-                    fontSize: '0.88rem',
-                    fontWeight: isActive ? 700 : 500,
-                    color: isActive ? 'var(--primary)' : 'var(--ink)',
-                    backgroundColor: isActive ? 'rgba(255, 107, 53, 0.08)' : 'transparent',
-                    transition: 'all 0.15s ease',
-                  })}
+        <div
+          style={{
+            flex: 1,
+            overflowY: 'auto',
+            display: 'flex',
+            flexDirection: 'column',
+            padding: '1rem 0.85rem',
+            gap: '1.25rem',
+          }}
+        >
+          {/* Grouped Nav Items */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+            {navSections.map((sec) => (
+              <div key={sec.title}>
+                <div
+                  style={{
+                    fontSize: '0.68rem',
+                    fontWeight: 800,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.08em',
+                    color: 'var(--muted)',
+                    padding: '0 0.75rem 0.4rem',
+                  }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
-                    <Icon size={18} />
-                    <span>{item.label}</span>
-                  </div>
-                  {item.badgeKey === 'orders' && activeOrdersCount > 0 && (
-                    <span
-                      style={{
-                        backgroundColor: 'var(--primary)',
-                        color: '#fff',
-                        fontSize: '0.72rem',
-                        fontWeight: 700,
-                        padding: '0.1rem 0.45rem',
-                        borderRadius: 999,
-                      }}
-                    >
-                      {activeOrdersCount}
-                    </span>
-                  )}
-                </NavLink>
-              );
-            })}
-          </nav>
-
-          {/* Store Quick Status Widget */}
-          <div
-            style={{
-              marginTop: '1.25rem',
-              padding: '0.85rem',
-              backgroundColor: isAcceptingOrders ? 'rgba(27, 166, 114, 0.06)' : 'rgba(229, 72, 77, 0.06)',
-              border: `1px solid ${isAcceptingOrders ? 'rgba(27, 166, 114, 0.2)' : 'rgba(229, 72, 77, 0.2)'}`,
-              borderRadius: 'var(--radius-md)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
-              <span style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', color: isAcceptingOrders ? 'var(--success)' : 'var(--danger)' }}>
-                {isAcceptingOrders ? 'Store Active' : 'Store Offline'}
-              </span>
-              <div
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: '50%',
-                  backgroundColor: isAcceptingOrders ? 'var(--success)' : 'var(--danger)',
-                  boxShadow: isAcceptingOrders ? '0 0 6px var(--success)' : 'none',
-                }}
-              />
-            </div>
-            <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--muted)', lineHeight: 1.3 }}>
-              {isAcceptingOrders
-                ? 'Your kitchen is open and accepting customer orders.'
-                : 'Ordering paused. Diners cannot order right now.'}
-            </p>
-            <button
-              onClick={handleToggle}
-              disabled={toggling}
-              style={{
-                marginTop: '0.5rem',
-                width: '100%',
-                padding: '0.4rem 0.6rem',
-                borderRadius: 'var(--radius-sm)',
-                border: 'none',
-                backgroundColor: isAcceptingOrders ? 'rgba(229, 72, 77, 0.12)' : 'var(--success)',
-                color: isAcceptingOrders ? 'var(--danger)' : '#fff',
-                fontSize: '0.75rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '0.35rem',
-              }}
-            >
-              <Power size={13} />
-              <span>{isAcceptingOrders ? 'Pause Orders' : 'Go Live Now'}</span>
-            </button>
+                  {sec.title}
+                </div>
+                <nav style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                  {sec.items.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        end={item.end}
+                        style={({ isActive }) => ({
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '0.65rem 0.85rem',
+                          borderRadius: 'var(--radius-md)',
+                          textDecoration: 'none',
+                          fontSize: '0.88rem',
+                          fontWeight: isActive ? 700 : 500,
+                          color: isActive ? 'var(--primary)' : 'var(--ink)',
+                          backgroundColor: isActive ? 'rgba(255, 107, 53, 0.08)' : 'transparent',
+                          transition: 'all 0.15s ease',
+                        })}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+                          <Icon size={18} />
+                          <span>{item.label}</span>
+                        </div>
+                        {item.badgeKey === 'orders' && activeOrdersCount > 0 && (
+                          <span
+                            style={{
+                              backgroundColor: 'var(--primary)',
+                              color: '#fff',
+                              fontSize: '0.72rem',
+                              fontWeight: 700,
+                              padding: '0.1rem 0.45rem',
+                              borderRadius: 999,
+                            }}
+                          >
+                            {activeOrdersCount}
+                          </span>
+                        )}
+                      </NavLink>
+                    );
+                  })}
+                </nav>
+              </div>
+            ))}
           </div>
 
-          {/* Partner Help Card */}
-          <div
-            style={{
-              marginTop: '0.75rem',
-              padding: '0.75rem',
-              backgroundColor: 'var(--bg)',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem', fontWeight: 700, color: 'var(--ink)' }}>
-              <Headphones size={14} color="var(--primary)" />
-              <span>Partner Support</span>
+          {/* Spacer to push widgets down */}
+          <div style={{ flex: 1, minHeight: '1.5rem' }} />
+
+          {/* Lower Section: Store Status & Partner Support */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            {/* Store Quick Status Widget */}
+            <div
+              style={{
+                padding: '0.85rem',
+                backgroundColor: isAcceptingOrders ? 'rgba(27, 166, 114, 0.06)' : 'rgba(229, 72, 77, 0.06)',
+                border: `1px solid ${isAcceptingOrders ? 'rgba(27, 166, 114, 0.2)' : 'rgba(229, 72, 77, 0.2)'}`,
+                borderRadius: 'var(--radius-md)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
+                <span
+                  style={{
+                    fontSize: '0.72rem',
+                    fontWeight: 800,
+                    textTransform: 'uppercase',
+                    color: isAcceptingOrders ? 'var(--success)' : 'var(--danger)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: '50%',
+                      backgroundColor: isAcceptingOrders ? 'var(--success)' : 'var(--danger)',
+                      boxShadow: isAcceptingOrders ? '0 0 6px var(--success)' : 'none',
+                    }}
+                  />
+                  {isAcceptingOrders ? 'Store Accepting' : 'Orders Paused'}
+                </span>
+                <span style={{ fontSize: '0.68rem', color: 'var(--muted)' }}>5s sync</span>
+              </div>
+              <p style={{ margin: 0, fontSize: '0.73rem', color: 'var(--muted)', lineHeight: 1.35 }}>
+                {isAcceptingOrders
+                  ? 'Kitchen is online. Accepting customer orders.'
+                  : 'Orders paused. Diners cannot order currently.'}
+              </p>
+              <button
+                onClick={handleToggle}
+                disabled={toggling}
+                style={{
+                  marginTop: '0.55rem',
+                  width: '100%',
+                  padding: '0.42rem 0.6rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: 'none',
+                  backgroundColor: isAcceptingOrders ? 'rgba(229, 72, 77, 0.12)' : 'var(--success)',
+                  color: isAcceptingOrders ? 'var(--danger)' : '#fff',
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.35rem',
+                  transition: 'opacity 0.15s ease',
+                }}
+              >
+                <Power size={13} />
+                <span>{isAcceptingOrders ? 'Pause Store' : 'Go Live Now'}</span>
+              </button>
             </div>
-            <p style={{ margin: '0.25rem 0 0', fontSize: '0.72rem', color: 'var(--muted)', lineHeight: 1.3 }}>
-              Need urgent help? Reach out to 24/7 FoodZo merchant desk.
-            </p>
+
+            {/* Partner Help Card */}
+            <div
+              style={{
+                padding: '0.75rem',
+                backgroundColor: 'var(--bg)',
+                borderRadius: 'var(--radius-md)',
+                border: '1px solid var(--border)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem', fontWeight: 700, color: 'var(--ink)' }}>
+                  <Headphones size={14} color="var(--primary)" />
+                  <span>Partner Helpdesk</span>
+                </div>
+                <span style={{ fontSize: '0.65rem', color: 'var(--success)', fontWeight: 700 }}>24/7 LIVE</span>
+              </div>
+              <p style={{ margin: '0.3rem 0 0', fontSize: '0.72rem', color: 'var(--muted)', lineHeight: 1.35 }}>
+                Priority helpline: <strong>1800-FOODZO</strong> or chat with partner support.
+              </p>
+            </div>
           </div>
         </div>
 
@@ -378,35 +440,83 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
               bottom: 0,
               backgroundColor: 'var(--surface)',
               zIndex: 99,
-              padding: '1rem',
+              padding: '1.25rem 1rem',
               display: 'flex',
               flexDirection: 'column',
-              gap: '0.5rem',
+              gap: '1rem',
+              overflowY: 'auto',
             }}
           >
-            {navItems.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                onClick={() => setMobileMenuOpen(false)}
-                style={({ isActive }) => ({
+            {navSections.map((sec) => (
+              <div key={sec.title} style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                <div style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--muted)', paddingLeft: '0.5rem' }}>
+                  {sec.title}
+                </div>
+                {sec.items.map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    onClick={() => setMobileMenuOpen(false)}
+                    style={({ isActive }) => ({
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '0.75rem 1rem',
+                      borderRadius: 'var(--radius-md)',
+                      textDecoration: 'none',
+                      fontSize: '0.95rem',
+                      fontWeight: isActive ? 700 : 500,
+                      color: isActive ? 'var(--primary)' : 'var(--ink)',
+                      backgroundColor: isActive ? 'rgba(255, 107, 53, 0.08)' : 'transparent',
+                    })}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                      <item.icon size={20} />
+                      <span>{item.label}</span>
+                    </div>
+                    {item.badgeKey === 'orders' && activeOrdersCount > 0 && (
+                      <span
+                        style={{
+                          backgroundColor: 'var(--primary)',
+                          color: '#fff',
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          padding: '0.1rem 0.45rem',
+                          borderRadius: 999,
+                        }}
+                      >
+                        {activeOrdersCount}
+                      </span>
+                    )}
+                  </NavLink>
+                ))}
+              </div>
+            ))}
+
+            <div style={{ marginTop: 'auto', paddingTop: '1rem', borderTop: '1px solid var(--border)' }}>
+              <button
+                onClick={handleLogout}
+                style={{
+                  width: '100%',
+                  padding: '0.75rem 1rem',
+                  borderRadius: 'var(--radius-md)',
+                  border: '1px solid var(--danger)',
+                  backgroundColor: 'rgba(229, 72, 77, 0.08)',
+                  color: 'var(--danger)',
+                  fontWeight: 700,
+                  fontSize: '0.9rem',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '0.75rem',
-                  padding: '0.85rem 1rem',
-                  borderRadius: 'var(--radius-md)',
-                  textDecoration: 'none',
-                  fontSize: '1rem',
-                  fontWeight: isActive ? 700 : 500,
-                  color: isActive ? 'var(--primary)' : 'var(--ink)',
-                  backgroundColor: isActive ? 'rgba(255, 107, 53, 0.08)' : 'transparent',
-                })}
+                  justifyContent: 'center',
+                  gap: '0.5rem',
+                  cursor: 'pointer',
+                }}
               >
-                <item.icon size={20} />
-                <span>{item.label}</span>
-              </NavLink>
-            ))}
+                <LogOut size={18} />
+                <span>Sign Out ({user?.username || 'Partner'})</span>
+              </button>
+            </div>
           </div>
         )}
 
