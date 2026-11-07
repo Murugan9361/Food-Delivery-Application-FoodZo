@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useState, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -52,10 +52,32 @@ function PageLoader() {
 
 function MainLayout() {
   const { user } = useAuth();
+  const location = useLocation();
   const [userLocationText, setUserLocationText] = useState('T. Nagar, Chennai');
   const [addressModalOpen, setAddressModalOpen] = useState(false);
   const [locationGateOpen, setLocationGateOpen] = useState(false);
   const { requestLocation, setManualLocation, permissionState, loading: gpsLoading, error: gpsError } = useUserLocation();
+
+  // Full-screen dedicated layout for Restaurant Owner Portal (removes customer header/container margins)
+  if (location.pathname.startsWith('/owner')) {
+    return (
+      <div style={{ minHeight: '100vh', width: '100%' }}>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route
+              path="/owner/*"
+              element={
+                <ProtectedRoute role="RESTAURANT_OWNER">
+                  <OwnerPortal />
+                </ProtectedRoute>
+              }
+            />
+          </Routes>
+        </Suspense>
+        <Toast />
+      </div>
+    );
+  }
 
   useEffect(() => {
     // Only check saved addresses if user is authenticated

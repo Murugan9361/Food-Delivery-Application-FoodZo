@@ -51,14 +51,14 @@ export default function OwnerPortal() {
       onToggleOpen={(val) => setRestaurant((prev) => ({ ...prev, is_accepting_orders: val }))}
     >
       <Routes>
-        <Route path="/" element={<OwnerOverview />} />
-        <Route path="/menu" element={<OwnerMenu />} />
-        <Route path="/orders" element={<OwnerOrders />} />
-        <Route path="/offers" element={<OwnerOffers />} />
-        <Route path="/reviews" element={<OwnerReviews />} />
-        <Route path="/analytics" element={<OwnerAnalytics />} />
-        <Route path="/settlements" element={<OwnerSettlements />} />
-        <Route path="/settings" element={<OwnerSettings onUpdateProfile={(p) => setRestaurant((prev) => ({ ...prev, name: p.name }))} />} />
+        <Route index element={<OwnerOverview />} />
+        <Route path="menu" element={<OwnerMenu />} />
+        <Route path="orders" element={<OwnerOrders />} />
+        <Route path="offers" element={<OwnerOffers />} />
+        <Route path="reviews" element={<OwnerReviews />} />
+        <Route path="analytics" element={<OwnerAnalytics />} />
+        <Route path="settlements" element={<OwnerSettlements />} />
+        <Route path="settings" element={<OwnerSettings onUpdateProfile={(p) => setRestaurant((prev) => ({ ...prev, name: p.name }))} />} />
         <Route path="*" element={<Navigate to="/owner" replace />} />
       </Routes>
     </OwnerLayout>

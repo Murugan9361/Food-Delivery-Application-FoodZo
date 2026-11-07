@@ -65,6 +65,7 @@ export default function OwnerLayout({ children, restaurantName, isAcceptingOrder
           top: 0,
           height: '100vh',
           zIndex: 100,
+          flexShrink: 0,
         }}
         className="hide-mobile"
       >
