@@ -58,6 +58,34 @@ function MainLayout() {
   const [locationGateOpen, setLocationGateOpen] = useState(false);
   const { requestLocation, setManualLocation, permissionState, loading: gpsLoading, error: gpsError } = useUserLocation();
 
+  useEffect(() => {
+    // Only check saved addresses if user is authenticated and on customer route
+    if (location.pathname.startsWith('/owner')) return;
+    const token = localStorage.getItem('access');
+    if (!user || !token) {
+      setUserLocationText('T. Nagar, Chennai');
+      return;
+    }
+
+    api.get('addresses/').then((res) => {
+      if (Array.isArray(res.data) && res.data.length > 0) {
+        const def = res.data.find((a) => a.is_default) || res.data[0];
+        if (def) {
+          setUserLocationText(`${def.label} - ${def.address_line.slice(0, 25)}...`);
+        }
+      }
+    }).catch(() => {});
+  }, [user, location.pathname]);
+
+  const handleGpsDetect = async () => {
+    const coords = await requestLocation();
+    if (coords) {
+      setUserLocationText(`GPS (${coords.lat.toFixed(3)}, ${coords.lng.toFixed(3)})`);
+      setLocationGateOpen(false);
+      setAddressModalOpen(false);
+    }
+  };
+
   // Full-screen dedicated layout for Restaurant Owner Portal (removes customer header/container margins)
   if (location.pathname.startsWith('/owner')) {
     return (
@@ -78,33 +106,6 @@ function MainLayout() {
       </div>
     );
   }
-
-  useEffect(() => {
-    // Only check saved addresses if user is authenticated
-    const token = localStorage.getItem('access');
-    if (!user || !token) {
-      setUserLocationText('T. Nagar, Chennai');
-      return;
-    }
-
-    api.get('addresses/').then((res) => {
-      if (Array.isArray(res.data) && res.data.length > 0) {
-        const def = res.data.find((a) => a.is_default) || res.data[0];
-        if (def) {
-          setUserLocationText(`${def.label} - ${def.address_line.slice(0, 25)}...`);
-        }
-      }
-    }).catch(() => {});
-  }, [user]);
-
-  const handleGpsDetect = async () => {
-    const coords = await requestLocation();
-    if (coords) {
-      setUserLocationText(`GPS (${coords.lat.toFixed(3)}, ${coords.lng.toFixed(3)})`);
-      setLocationGateOpen(false);
-      setAddressModalOpen(false);
-    }
-  };
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>

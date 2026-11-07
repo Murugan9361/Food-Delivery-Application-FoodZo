@@ -90,7 +90,7 @@ export default function Button({
         />
       ) : (
         <>
-          {Icon && <Icon size={size === 'sm' ? 14 : 18} />}
+          {Icon && (React.isValidElement(Icon) ? Icon : <Icon size={size === 'sm' ? 14 : 18} />)}
           {children}
         </>
       )}
