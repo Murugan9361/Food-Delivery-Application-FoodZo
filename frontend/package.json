@@ -8,6 +8,7 @@
     "build": "vite build",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "smoke": "vitest run",
     "lint": "oxlint",
     "preview": "vite preview"
   },

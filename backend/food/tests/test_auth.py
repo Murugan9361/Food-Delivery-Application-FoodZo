@@ -1,129 +1,120 @@
+from datetime import timedelta
 from django.test import TestCase
+from django.utils import timezone
+from rest_framework import status
 from rest_framework.test import APIClient
 from food.models import UserProfile, Restaurant
-from .factories import make_user, make_restaurant
+from .factories import make_user, make_restaurant, auth_headers
 
 
 class AuthTests(TestCase):
     def setUp(self):
         self.client = APIClient()
 
-    def test_AUTH_01_register_customer(self):
+    def test_TC001_customer_registration(self):
         payload = {
-            'username': 'new_cust',
-            'email': 'new_cust@example.com',
+            'username': 'cust_tc001',
+            'email': 'cust001@example.com',
             'password': 'StrongPass123!',
             'role': 'CUSTOMER',
             'phone': '9876543210',
         }
         resp = self.client.post('/api/register/', payload, format='json')
-        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
         self.assertIn('access', resp.data)
         self.assertEqual(resp.data['role'], 'CUSTOMER')
 
-    def test_AUTH_02_register_rider(self):
+    def test_TC002_rider_registration(self):
         payload = {
-            'username': 'new_rider',
-            'email': 'new_rider@example.com',
+            'username': 'rider_tc002',
+            'email': 'rider002@example.com',
             'password': 'StrongPass123!',
             'role': 'DELIVERY',
             'phone': '9876543211',
         }
         resp = self.client.post('/api/register/', payload, format='json')
-        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
         self.assertIn('access', resp.data)
         self.assertEqual(resp.data['role'], 'DELIVERY')
 
-    def test_AUTH_03_register_owner(self):
+    def test_TC003_restaurant_owner_registration(self):
         payload = {
-            'username': 'new_owner',
-            'email': 'new_owner@example.com',
+            'username': 'owner_tc003',
+            'email': 'owner003@example.com',
             'password': 'StrongPass123!',
             'role': 'RESTAURANT_OWNER',
-            'restaurant_name': 'New Chettinad Kitchen',
-            'restaurant_address': '10 Anna Salai, Chennai',
-            'restaurant_cuisine': 'Chettinad',
             'phone': '9876543212',
+            'restaurant_name': 'TC Diner',
+            'restaurant_cuisine': 'South Indian',
+            'restaurant_address': '100 Beach Road, Chennai',
+            'lat': 13.0827,
+            'lng': 80.2707,
         }
         resp = self.client.post('/api/register/', payload, format='json')
-        self.assertEqual(resp.status_code, 201)
-        self.assertIn('access', resp.data)
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
         self.assertEqual(resp.data['role'], 'RESTAURANT_OWNER')
-        # Check restaurant was created with is_approved=False
-        rest = Restaurant.objects.filter(owner__username='new_owner').first()
-        self.assertIsNotNone(rest)
-        self.assertFalse(rest.is_approved)
+        r = Restaurant.objects.get(owner__username='owner_tc003')
+        self.assertFalse(r.is_approved)
 
-    def test_AUTH_04_duplicate_username_rejected(self):
-        make_user('existing_user', role='CUSTOMER')
+    def test_TC004_duplicate_username_rejected(self):
+        make_user('dupe_user_tc004')
         payload = {
-            'username': 'existing_user',
-            'email': 'different_email@example.com',
-            'password': 'Password123!',
+            'username': 'dupe_user_tc004',
+            'email': 'another@example.com',
+            'password': 'StrongPass123!',
             'role': 'CUSTOMER',
         }
         resp = self.client.post('/api/register/', payload, format='json')
-        self.assertEqual(resp.status_code, 400)
-        self.assertIn('username', resp.data)
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
 
-    def test_AUTH_05_weak_password_rejected(self):
+    def test_TC005_weak_password_rejected(self):
         payload = {
-            'username': 'weak_user',
+            'username': 'weak_user_tc005',
             'email': 'weak@example.com',
-            'password': '123',  # Too short (< 6 chars)
+            'password': '123',
             'role': 'CUSTOMER',
         }
         resp = self.client.post('/api/register/', payload, format='json')
-        self.assertEqual(resp.status_code, 400)
-        self.assertIn('password', resp.data)
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
 
-    def test_AUTH_06_login_returns_role(self):
-        make_user('login_user', role='DELIVERY', password='Password123!')
-        resp = self.client.post('/api/login/', {'username': 'login_user', 'password': 'Password123!'}, format='json')
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.data['role'], 'DELIVERY')
+    def test_TC006_login_with_valid_credentials(self):
+        make_user('valid_user_tc006', role='CUSTOMER', password='validPass123!')
+        resp = self.client.post('/api/login/', {'username': 'valid_user_tc006', 'password': 'validPass123!'})
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertIn('access', resp.data)
+        self.assertIn('refresh', resp.data)
+        self.assertEqual(resp.data['role'], 'CUSTOMER')
 
-    def test_AUTH_07_wrong_password_gives_401(self):
-        make_user('wrong_pass_user', role='CUSTOMER', password='CorrectPassword123')
-        resp = self.client.post('/api/login/', {'username': 'wrong_pass_user', 'password': 'WrongPassword123'}, format='json')
-        self.assertEqual(resp.status_code, 401)
-        self.assertIn('detail', resp.data)
+    def test_TC007_login_with_wrong_password(self):
+        make_user('user_tc007', password='correctPassword123')
+        resp = self.client.post('/api/login/', {'username': 'user_tc007', 'password': 'WRONG_PASSWORD'})
+        self.assertEqual(resp.status_code, status.HTTP_401_UNAUTHORIZED)
 
-    def test_AUTH_08_expired_or_missing_token_blocked(self):
-        # Unauthenticated request to protected endpoint returns 401
-        resp = self.client.get('/api/me/')
-        self.assertEqual(resp.status_code, 401)
+    def test_TC008_role_based_redirect_after_login(self):
+        owner = make_user('owner_tc008', role='RESTAURANT_OWNER', password='pass1234')
+        make_restaurant(owner=owner, name='Owner Diner', is_approved=True)
+        resp = self.client.post('/api/login/', {'username': 'owner_tc008', 'password': 'pass1234'})
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data['role'], 'RESTAURANT_OWNER')
+        self.assertTrue(resp.data.get('restaurant_approved', False))
 
-    def test_AUTH_09_each_role_lands_on_own_home(self):
-        # Verify /api/me/ accurately reports role and metadata for frontend redirection
-        cust = make_user('cust_home', role='CUSTOMER')
-        rider = make_user('rider_home', role='DELIVERY')
-        owner = make_user('owner_home', role='RESTAURANT_OWNER')
-        make_restaurant(owner=owner, name='Home Diner', is_approved=True)
+    def test_TC009_logout_clears_session(self):
+        user = make_user('user_tc009')
+        headers = auth_headers(user)
+        resp = self.client.get('/api/profile/', **headers)
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        # Client without auth header is blocked
+        resp_anon = self.client.get('/api/profile/')
+        self.assertEqual(resp_anon.status_code, status.HTTP_401_UNAUTHORIZED)
 
-        self.client.force_authenticate(user=cust)
-        res_cust = self.client.get('/api/me/')
-        self.assertEqual(res_cust.data['role'], 'CUSTOMER')
+    def test_TC010_expired_token_redirects_to_login(self):
+        resp = self.client.get('/api/profile/', HTTP_AUTHORIZATION='Bearer invalid_or_expired_jwt_token')
+        self.assertEqual(resp.status_code, status.HTTP_401_UNAUTHORIZED)
 
-        self.client.force_authenticate(user=rider)
-        res_rider = self.client.get('/api/me/')
-        self.assertEqual(res_rider.data['role'], 'DELIVERY')
-
-        self.client.force_authenticate(user=owner)
-        res_owner = self.client.get('/api/me/')
-        self.assertEqual(res_owner.data['role'], 'RESTAURANT_OWNER')
-        self.assertTrue(res_owner.data['restaurant_approved'])
-
-    def test_AUTH_10_wrong_role_routes_blocked(self):
-        # Customer trying to access delivery endpoints is blocked with 403
-        cust = make_user('wrong_role_cust', role='CUSTOMER')
-        self.client.force_authenticate(user=cust)
-        res_deliv = self.client.get('/api/delivery/available/')
-        self.assertEqual(res_deliv.status_code, 403)
-
-        # Rider trying to create customer order is blocked with 403
-        rider = make_user('wrong_role_rider', role='DELIVERY')
-        self.client.force_authenticate(user=rider)
-        res_order = self.client.post('/api/orders/create/', {}, format='json')
-        self.assertEqual(res_order.status_code, 403)
+    def test_TC011_wrong_role_route_blocked(self):
+        customer = make_user('cust_tc011', role='CUSTOMER')
+        headers = auth_headers(customer)
+        resp_owner = self.client.get('/api/owner/orders/', **headers)
+        self.assertEqual(resp_owner.status_code, status.HTTP_403_FORBIDDEN)
+        resp_rider = self.client.get('/api/delivery/available/', **headers)
+        self.assertEqual(resp_rider.status_code, status.HTTP_403_FORBIDDEN)

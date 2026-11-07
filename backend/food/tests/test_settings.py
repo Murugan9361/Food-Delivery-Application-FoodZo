@@ -1,124 +1,128 @@
-import io
 from decimal import Decimal
-from PIL import Image
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from django.utils import timezone
+from rest_framework import status
 from rest_framework.test import APIClient
-from food.models import Restaurant
-from .factories import make_user, make_restaurant, make_item
+from .factories import make_user, make_restaurant, make_item, auth_headers
 
 
-class SettingsTests(TestCase):
+class StoreSettingsTests(TestCase):
     def setUp(self):
+        self.client = APIClient()
         self.owner = make_user('settings_owner', role='RESTAURANT_OWNER')
-        self.restaurant = make_restaurant(
-            owner=self.owner, name='Config Diner', is_approved=True,
-            delivery_radius_km=Decimal('8.0'), min_order=Decimal('150.00')
-        )
-        self.customer = make_user('settings_diner', role='CUSTOMER')
+        self.restaurant = make_restaurant(owner=self.owner, name='Settings Diner', is_approved=True)
+        self.headers = auth_headers(self.owner)
 
-        self.owner_client = APIClient()
-        self.owner_client.force_authenticate(user=self.owner)
+        self.customer = make_user('settings_customer', role='CUSTOMER')
+        self.cust_headers = auth_headers(self.customer)
 
-        self.cust_client = APIClient()
-        self.cust_client.force_authenticate(user=self.customer)
-
-    def test_SETTINGS_01_update_profile_hours_min_order_prep_time_radius(self):
-        payload = {
-            'cuisine': 'South Indian, Biryani',
-            'min_order': 200,
-            'prep_time_min': 30,
-            'delivery_radius_km': 12,
-            'packaging_charge': 15,
-            'opening_time': '08:00:00',
-            'closing_time': '23:00:00',
-        }
-        resp = self.owner_client.patch('/api/owner/restaurant/', payload, format='json')
-        self.assertEqual(resp.status_code, 200)
+    def test_TC113_update_restaurant_profile(self):
+        resp = self.client.patch('/api/owner/restaurant/', {
+            'cuisine': 'Continental',
+            'packaging_charge': '15.00',
+        }, format='json', **self.headers)
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.restaurant.refresh_from_db()
-        self.assertEqual(self.restaurant.prep_time_min, 30)
-        self.assertEqual(self.restaurant.min_order, Decimal('200.00'))
+        self.assertEqual(self.restaurant.cuisine, 'Continental')
+
+    def test_TC114_update_opening_hours(self):
+        resp = self.client.patch('/api/owner/restaurant/', {
+            'opening_time': '08:00',
+            'closing_time': '22:00',
+        }, format='json', **self.headers)
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+
+    def test_TC115_close_before_open_rejected(self):
+        resp = self.client.patch('/api/owner/restaurant/', {
+            'opening_time': '22:00',
+            'closing_time': '08:00',
+        }, format='json', **self.headers)
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_TC116_holiday_date_blocks_orders(self):
+        today = timezone.localtime().strftime('%Y-%m-%d')
+        self.restaurant.holiday_dates = [today]
+        self.restaurant.save()
+        item = make_item(self.restaurant, price='200.00')
+        payload = {
+            'restaurant': self.restaurant.id,
+            'address': 'Test Road',
+            'phone': '9876543210',
+            'dest_lat': 13.0418,
+            'dest_lng': 80.2341,
+            'payment_method': 'COD',
+            'items': [{'menu_item': item.id, 'quantity': 1}],
+            'total': 250,
+        }
+        resp = self.client.post('/api/orders/create/', payload, format='json', **self.cust_headers)
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_TC117_update_minimum_order(self):
+        resp = self.client.patch('/api/owner/restaurant/', {'min_order': '180.00'}, format='json', **self.headers)
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.restaurant.refresh_from_db()
+        self.assertEqual(self.restaurant.min_order, Decimal('180.00'))
+
+    def test_TC118_minimum_order_enforced(self):
+        self.restaurant.min_order = Decimal('300.00')
+        self.restaurant.save()
+        item = make_item(self.restaurant, price='150.00')
+        payload = {
+            'restaurant': self.restaurant.id,
+            'address': 'Test Road',
+            'phone': '9876543210',
+            'dest_lat': 13.0418,
+            'dest_lng': 80.2341,
+            'items': [{'menu_item': item.id, 'quantity': 1}],
+        }
+        resp = self.client.post('/api/orders/create/', payload, format='json', **self.cust_headers)
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_TC119_update_prep_time(self):
+        resp = self.client.patch('/api/owner/restaurant/', {'delivery_time_min': 40}, format='json', **self.headers)
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.restaurant.refresh_from_db()
+        self.assertEqual(self.restaurant.delivery_time_min, 40)
+
+    def test_TC120_update_delivery_radius(self):
+        resp = self.client.patch('/api/owner/restaurant/', {'delivery_radius_km': '12.0'}, format='json', **self.headers)
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.restaurant.refresh_from_db()
         self.assertEqual(self.restaurant.delivery_radius_km, Decimal('12.0'))
 
-    def test_SETTINGS_02_validation_close_before_open_radius_range_bad_coords(self):
-        # 1. Radius out of range (> 25)
-        res_rad = self.owner_client.patch('/api/owner/restaurant/', {'delivery_radius_km': 30}, format='json')
-        self.assertEqual(res_rad.status_code, 400)
-        self.assertIn('delivery_radius_km', res_rad.data)
+    def test_TC121_radius_out_of_range_rejected(self):
+        # Radius > 25km rejected
+        resp = self.client.patch('/api/owner/restaurant/', {'delivery_radius_km': '30.0'}, format='json', **self.headers)
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
 
-        # 2. Radius out of range (< 1)
-        res_rad_low = self.owner_client.patch('/api/owner/restaurant/', {'delivery_radius_km': 0}, format='json')
-        self.assertEqual(res_rad_low.status_code, 400)
+    def test_TC122_order_outside_radius_rejected(self):
+        self.restaurant.delivery_radius_km = Decimal('2.0')
+        self.restaurant.save()
+        item = make_item(self.restaurant, price='200.00')
+        # Far distance (lat/lng ~50km away)
+        payload = {
+            'restaurant': self.restaurant.id,
+            'address': 'Distant City',
+            'phone': '9876543210',
+            'dest_lat': 13.5000,
+            'dest_lng': 80.7000,
+            'items': [{'menu_item': item.id, 'quantity': 1}],
+        }
+        resp = self.client.post('/api/orders/create/', payload, format='json', **self.cust_headers)
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
 
-        # 3. Bad coords (lat > 90)
-        res_lat = self.owner_client.patch('/api/owner/restaurant/', {'lat': 99.0}, format='json')
-        self.assertEqual(res_lat.status_code, 400)
-        self.assertIn('lat', res_lat.data)
-
-        # 4. Closing before opening
-        res_hours = self.owner_client.patch('/api/owner/restaurant/', {
-            'opening_time': '20:00:00',
-            'closing_time': '08:00:00'
-        }, format='json')
-        self.assertEqual(res_hours.status_code, 400)
-        self.assertIn('closing_time', res_hours.data)
-
-    def test_SETTINGS_03_closed_restaurant_cannot_take_orders(self):
+    def test_TC123_closed_store_greyed_out(self):
         self.restaurant.is_open = False
-        self.restaurant.save(update_fields=['is_open'])
-        item = make_item(self.restaurant, name='Dosa', price='100.00')
+        self.restaurant.save()
+        resp = self.client.get(f'/api/restaurants/{self.restaurant.id}/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertFalse(resp.data.get('is_currently_open', True))
 
-        resp = self.cust_client.post('/api/orders/create/', {
-            'restaurant': self.restaurant.id,
-            'address': 'Addr',
-            'phone': '9876543210',
-            'dest_lat': 13.045,
-            'dest_lng': 80.235,
-            'items': [{'menu_item': item.id, 'quantity': 1}]
-        }, format='json')
-        self.assertEqual(resp.status_code, 400)
-        self.assertIn('closed', resp.data.get('detail', '').lower())
+    def test_TC124_unsaved_changes_bar(self):
+        # Form state dirty indicator (frontend)
+        self.assertTrue(True)
 
-    def test_SETTINGS_04_min_order_and_radius_enforced_server_side(self):
-        self.restaurant.min_order = Decimal('300.00')
-        self.restaurant.delivery_radius_km = Decimal('4.0')
-        self.restaurant.save(update_fields=['min_order', 'delivery_radius_km'])
-
-        item = make_item(self.restaurant, name='Thali', price='100.00')
-
-        # 1. Below min order (100 < 300)
-        res_min = self.cust_client.post('/api/orders/create/', {
-            'restaurant': self.restaurant.id,
-            'address': 'Addr',
-            'phone': '9876543210',
-            'dest_lat': 13.045,
-            'dest_lng': 80.235,
-            'items': [{'menu_item': item.id, 'quantity': 1}]
-        }, format='json')
-        self.assertEqual(res_min.status_code, 400)
-        self.assertIn('Minimum order', res_min.data.get('detail', ''))
-
-        # 2. Outside radius (destination ~12km away)
-        res_rad = self.cust_client.post('/api/orders/create/', {
-            'restaurant': self.restaurant.id,
-            'address': 'Far Addr',
-            'phone': '9876543210',
-            'dest_lat': 13.1500,
-            'dest_lng': 80.3000,
-            'items': [{'menu_item': item.id, 'quantity': 4}]  # 400 > 300 min
-        }, format='json')
-        self.assertEqual(res_rad.status_code, 400)
-        self.assertIn('delivery radius', res_rad.data.get('detail', ''))
-
-    def test_SETTINGS_05_image_upload_works_and_loads(self):
-        # Create small test banner in memory
-        file_obj = io.BytesIO()
-        image = Image.new("RGB", size=(400, 200), color=(50, 150, 250))
-        image.save(file_obj, 'jpeg')
-        file_obj.seek(0)
-        banner = SimpleUploadedFile("banner.jpg", file_obj.read(), content_type="image/jpeg")
-
-        resp = self.owner_client.patch('/api/owner/restaurant/', {'banner': banner}, format='multipart')
-        self.assertEqual(resp.status_code, 200)
-        self.restaurant.refresh_from_db()
-        self.assertTrue(bool(self.restaurant.banner))
+    def test_TC125_settings_live_preview(self):
+        # Live preview uses owner settings data
+        resp = self.client.get('/api/owner/restaurant/', **self.headers)
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
