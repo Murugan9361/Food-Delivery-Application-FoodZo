@@ -1,21 +1,27 @@
-from rest_framework.views import APIView
-from rest_framework.response import Response
+from datetime import timedelta
+from decimal import Decimal
+import math
+
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
-from django.db import transaction
-from django.utils import timezone
-from django.db.models import Q
-from decimal import Decimal
+from rest_framework.views import APIView
 
 from ..models import (
-    Restaurant, MenuItem, Order, OrderItem,
-    Coupon, Address, Favorite, Review, OrderEvent
+    Restaurant, MenuItem, ItemVariant, Addon, Order, OrderItem,
+    Coupon, Address, Favorite, Review, OrderEvent, Wallet,
+    WalletTransaction, Notification, Collection, SupportTicket
 )
 from ..serializers import (
     RestaurantDetailSerializer, RestaurantListSerializer,
     OrderSerializer, OrderCreateSerializer, MenuItemSerializer,
-    AddressSerializer, ReviewSerializer, CouponSerializer, UserProfileSerializer
+    AddressSerializer, ReviewSerializer, CouponSerializer,
+    UserProfileSerializer, WalletSerializer, NotificationSerializer,
+    CollectionSerializer, SupportTicketSerializer
 )
 from ..permissions import IsCustomer
 from ..utils import validate_coordinates, haversine
@@ -27,6 +33,36 @@ class SearchThrottle(UserRateThrottle):
 
 class LocationThrottle(UserRateThrottle):
     scope = 'location'
+
+
+def check_auto_cancel_orders():
+    """Lazy check: Cancel orders in PLACED status older than 5 minutes and refund wallet payments."""
+    cutoff = timezone.now() - timedelta(minutes=5)
+    stale_orders = Order.objects.filter(status='PLACED', created_at__lte=cutoff)
+    for o in stale_orders:
+        o.status = 'CANCELLED'
+        o.save(update_fields=['status'])
+        OrderEvent.objects.create(order=o, status='CANCELLED')
+        # If paid by wallet, refund
+        if o.payment_method == 'WALLET' and o.payment_status == 'PAID':
+            try:
+                wallet = Wallet.objects.get(user=o.user)
+                wallet.balance += o.total
+                wallet.save(update_fields=['balance'])
+                WalletTransaction.objects.create(
+                    wallet=wallet, amount=o.total, type='CREDIT',
+                    description=f'Refund for auto-cancelled Order #{o.id}'
+                )
+                o.payment_status = 'REFUNDED'
+                o.save(update_fields=['payment_status'])
+            except Wallet.DoesNotExist:
+                pass
+        Notification.objects.create(
+            user=o.user,
+            title='Order Cancelled',
+            body=f'Order #{o.id} was automatically cancelled because the restaurant did not accept it within 5 minutes. Full refund processed if paid.',
+            order=o
+        )
 
 
 BANNERS_DATA = [
@@ -68,11 +104,11 @@ CUISINES_DATA = [
     {'name': 'All', 'icon': 'Utensils'},
     {'name': 'South Indian', 'icon': 'Coffee'},
     {'name': 'Biryani', 'icon': 'Flame'},
-    {'name': 'Pizza', 'icon': 'Pizza'},
     {'name': 'North Indian', 'icon': 'Soup'},
-    {'name': 'Chinese', 'icon': 'Salad'},
-    {'name': 'Desserts', 'icon': 'IceCream'},
-    {'name': 'Healthy', 'icon': 'Apple'},
+    {'name': 'Pizza', 'icon': 'Pizza'},
+    {'name': 'Burgers', 'icon': 'Sandwich'},
+    {'name': 'Chinese', 'icon': 'UtensilsCrossed'},
+    {'name': 'Desserts', 'icon': 'Cake'},
 ]
 
 
@@ -94,13 +130,41 @@ class RestaurantListView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        qs = Restaurant.objects.all().prefetch_related('items')
+        check_auto_cancel_orders()
+        qs = Restaurant.objects.filter(is_approved=True).prefetch_related('items')
 
         # Cache user favorites to prevent N+1
         if request.user.is_authenticated:
             request._cached_user_favs = set(
                 Favorite.objects.filter(user=request.user).values_list('restaurant_id', flat=True)
             )
+
+        # GPS coordinates
+        user_lat = request.query_params.get('lat')
+        user_lng = request.query_params.get('lng')
+        has_coords = False
+        u_lat, u_lng = None, None
+        if user_lat and user_lng:
+            try:
+                u_lat = float(user_lat)
+                u_lng = float(user_lng)
+                has_coords = True
+            except ValueError:
+                pass
+
+        # Optional bounding box pre-filter if radius provided
+        radius_km = request.query_params.get('radius_km')
+        if has_coords and radius_km:
+            try:
+                r_km = float(radius_km)
+                lat_deg = r_km / 111.0
+                lng_deg = r_km / (111.0 * max(0.1, math.cos(math.radians(u_lat))))
+                qs = qs.filter(
+                    lat__gte=u_lat - lat_deg, lat__lte=u_lat + lat_deg,
+                    lng__gte=u_lng - lng_deg, lng__lte=u_lng + lng_deg
+                )
+            except ValueError:
+                pass
 
         # Search query
         q = request.query_params.get('q', '').strip()
@@ -128,23 +192,40 @@ class RestaurantListView(APIView):
         if request.query_params.get('offers') == '1':
             qs = qs.filter(~Q(offer_text=''))
 
+        # Calculate distances if user coordinates available
+        restaurants_list = list(qs)
+        if has_coords:
+            for r in restaurants_list:
+                dist_meters = haversine(u_lat, u_lng, float(r.lat), float(r.lng))
+                r._computed_distance = round(dist_meters / 1000.0, 1)
+
+            # Serviceable filter
+            if request.query_params.get('serviceable_only') == '1':
+                restaurants_list = [
+                    r for r in restaurants_list
+                    if r._computed_distance <= float(r.delivery_radius_km or 7)
+                ]
+
         # Sorting
         sort = request.query_params.get('sort', 'relevance')
         if sort == 'rating':
-            qs = qs.order_by('-avg_rating', '-rating_count')
+            restaurants_list.sort(key=lambda r: (r.avg_rating, r.rating_count), reverse=True)
         elif sort == 'delivery_time':
-            qs = qs.order_by('delivery_time_min')
+            restaurants_list.sort(key=lambda r: r.delivery_time_min)
         elif sort == 'cost_low':
-            qs = qs.order_by('price_for_two')
+            restaurants_list.sort(key=lambda r: r.price_for_two)
         elif sort == 'cost_high':
-            qs = qs.order_by('-price_for_two')
+            restaurants_list.sort(key=lambda r: r.price_for_two, reverse=True)
+        elif sort == 'distance' and has_coords:
+            restaurants_list.sort(key=lambda r: getattr(r, '_computed_distance', 9999))
         else:
-            qs = qs.order_by('-is_open', '-avg_rating', 'id')
+            # Relevance: open first, accepting orders, then rating
+            restaurants_list.sort(key=lambda r: (r.is_accepting_orders, r.is_open, r.avg_rating), reverse=True)
 
         from rest_framework.pagination import PageNumberPagination
         paginator = PageNumberPagination()
         paginator.page_size = 12
-        result = paginator.paginate_queryset(qs, request)
+        result = paginator.paginate_queryset(restaurants_list, request)
         serializer = RestaurantListSerializer(result, many=True, context={'request': request})
         return paginator.get_paginated_response(serializer.data)
 
@@ -155,10 +236,22 @@ class RestaurantDetailView(APIView):
     def get(self, request, pk):
         try:
             restaurant = Restaurant.objects.prefetch_related(
-                'items', 'reviews__user'
+                'items__variants', 'items__addon_groups__addons',
+                'categories__items', 'reviews__user'
             ).get(pk=pk)
         except Restaurant.DoesNotExist:
             return Response({'detail': 'Restaurant not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        # Compute distance if lat/lng passed
+        user_lat = request.query_params.get('lat')
+        user_lng = request.query_params.get('lng')
+        if user_lat and user_lng:
+            try:
+                dist_m = haversine(float(user_lat), float(user_lng), float(restaurant.lat), float(restaurant.lng))
+                restaurant._computed_distance = round(dist_m / 1000.0, 1)
+            except ValueError:
+                pass
+
         serializer = RestaurantDetailSerializer(restaurant, context={'request': request})
         return Response(serializer.data)
 
@@ -173,41 +266,58 @@ class SearchSuggestView(APIView):
             return Response({'restaurants': [], 'dishes': []})
 
         restaurants = Restaurant.objects.filter(
-            Q(name__icontains=q) | Q(cuisine__icontains=q)
-        ).only('id', 'name', 'cuisine', 'image_url', 'avg_rating', 'delivery_time_min')[:5]
-
-        dishes = MenuItem.objects.filter(
-            name__icontains=q, is_available=True
-        ).select_related('restaurant').only(
-            'id', 'name', 'price', 'is_veg', 'image_url', 'restaurant__id', 'restaurant__name'
+            Q(name__icontains=q) | Q(cuisine__icontains=q) | Q(cuisines__icontains=q),
+            is_approved=True
         )[:5]
 
-        res_data = [
-            {
-                'id': r.id,
-                'name': r.name,
-                'cuisine': r.cuisine,
-                'image_url': r.image_url,
-                'avg_rating': float(r.avg_rating),
-                'delivery_time_min': r.delivery_time_min,
-            }
-            for r in restaurants
-        ]
+        dishes = MenuItem.objects.filter(
+            name__icontains=q, is_available=True, restaurant__is_approved=True
+        ).select_related('restaurant')[:8]
 
-        dish_data = [
-            {
-                'id': d.id,
-                'name': d.name,
-                'price': float(d.price),
-                'is_veg': d.is_veg,
-                'image_url': d.image_url,
-                'restaurant_id': d.restaurant.id,
-                'restaurant_name': d.restaurant.name,
-            }
-            for d in dishes
-        ]
+        return Response({
+            'restaurants': [
+                {
+                    'id': r.id,
+                    'name': r.name,
+                    'cuisine': r.cuisine,
+                    'image_url': r.image_url,
+                    'avg_rating': float(r.avg_rating),
+                    'delivery_time_min': r.delivery_time_min,
+                }
+                for r in restaurants
+            ],
+            'dishes': [
+                {
+                    'id': d.id,
+                    'name': d.name,
+                    'price': float(d.price),
+                    'is_veg': d.is_veg,
+                    'restaurant_id': d.restaurant.id,
+                    'restaurant_name': d.restaurant.name,
+                    'image_url': d.image_url,
+                }
+                for d in dishes
+            ]
+        })
 
-        return Response({'restaurants': res_data, 'dishes': dish_data})
+
+class CouponListView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        now = timezone.now()
+        restaurant_id = request.query_params.get('restaurant')
+        qs = Coupon.objects.filter(is_active=True).filter(
+            Q(valid_from__isnull=True) | Q(valid_from__lte=now)
+        ).filter(
+            Q(valid_to__isnull=True) | Q(valid_to__gte=now)
+        )
+        if restaurant_id:
+            qs = qs.filter(Q(restaurant_id=restaurant_id) | Q(restaurant__isnull=True))
+        else:
+            qs = qs.filter(restaurant__isnull=True)
+
+        return Response(CouponSerializer(qs, many=True).data)
 
 
 class CouponValidateView(APIView):
@@ -216,56 +326,53 @@ class CouponValidateView(APIView):
     def post(self, request):
         code = request.data.get('code', '').strip().upper()
         subtotal = Decimal(str(request.data.get('subtotal', 0)))
+        restaurant_id = request.data.get('restaurant_id')
 
         try:
             coupon = Coupon.objects.get(code=code, is_active=True)
         except Coupon.DoesNotExist:
-            return Response({'valid': False, 'message': 'Invalid coupon code.'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'valid': False, 'detail': 'Invalid coupon code.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Check restaurant restriction
+        if coupon.restaurant_id and restaurant_id and coupon.restaurant_id != int(restaurant_id):
+            return Response({
+                'valid': False,
+                'detail': f'This coupon is valid only at {coupon.restaurant.name}.'
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         now = timezone.now()
         if coupon.valid_from and coupon.valid_from > now:
-            return Response({'valid': False, 'message': 'Coupon is not active yet.'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'valid': False, 'detail': 'Coupon not yet active.'}, status=status.HTTP_400_BAD_REQUEST)
         if coupon.valid_to and coupon.valid_to < now:
-            return Response({'valid': False, 'message': 'Coupon has expired.'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'valid': False, 'detail': 'Coupon has expired.'}, status=status.HTTP_400_BAD_REQUEST)
 
         if subtotal < coupon.min_order:
             return Response({
                 'valid': False,
-                'message': f'Minimum order amount of ₹{coupon.min_order} required for this coupon.'
+                'detail': f'Minimum order value of ₹{coupon.min_order} required for this coupon.'
             }, status=status.HTTP_400_BAD_REQUEST)
 
         if coupon.first_order_only:
-            has_orders = Order.objects.filter(user=request.user).exclude(status='CANCELLED').exists()
-            if has_orders:
+            past_orders = Order.objects.filter(user=request.user).exclude(status='CANCELLED').exists()
+            if past_orders:
                 return Response({
                     'valid': False,
-                    'message': 'This coupon is valid only on your first order.'
+                    'detail': 'Coupon is valid only for your first order.'
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Calculate discount
         if coupon.discount_type == 'PERCENT':
-            discount = (subtotal * coupon.value) / Decimal('100.0')
+            discount = round((subtotal * coupon.value) / Decimal('100.0'), 2)
             if coupon.max_discount and discount > coupon.max_discount:
                 discount = coupon.max_discount
         else:
-            discount = coupon.value
-            if discount > subtotal:
-                discount = subtotal
+            discount = min(subtotal, coupon.value)
 
         return Response({
             'valid': True,
             'code': coupon.code,
-            'discount': float(round(discount, 2)),
-            'message': f'Coupon applied! You saved ₹{discount:.2f}',
+            'discount': float(discount),
+            'description': coupon.description,
         })
-
-
-class CouponListView(APIView):
-    permission_classes = [AllowAny]
-
-    def get(self, request):
-        coupons = Coupon.objects.filter(is_active=True).order_by('min_order')
-        return Response(CouponSerializer(coupons, many=True).data)
 
 
 class AddressListCreateView(APIView):
@@ -340,6 +447,7 @@ class OrderCreateView(APIView):
     permission_classes = [IsCustomer]
 
     def post(self, request):
+        check_auto_cancel_orders()
         serializer = OrderCreateSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -351,8 +459,11 @@ class OrderCreateView(APIView):
         except Restaurant.DoesNotExist:
             return Response({'detail': 'Restaurant not found.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        if not restaurant.is_open:
-            return Response({'detail': 'Restaurant is currently closed.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not restaurant.is_approved:
+            return Response({'detail': 'Restaurant is currently unavailable.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not restaurant.is_open or not restaurant.is_accepting_orders:
+            return Response({'detail': 'Restaurant is currently not accepting orders.'}, status=status.HTTP_400_BAD_REQUEST)
 
         # Resolve destination address & lat/lng
         dest_lat = data.get('dest_lat')
@@ -378,12 +489,29 @@ class OrderCreateView(APIView):
         except ValueError as e:
             return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
+        # Check delivery radius
+        dist_meters = haversine(float(restaurant.lat), float(restaurant.lng), float(dest_lat), float(dest_lng))
+        dist_km = dist_meters / 1000.0
+        max_radius = float(restaurant.delivery_radius_km or 7.0)
+        if dist_km > max_radius:
+            return Response({
+                'detail': f'Delivery location ({dist_km:.1f} km away) is outside {restaurant.name}\'s delivery radius of {max_radius:.1f} km.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Check scheduling
+        scheduled_for = data.get('scheduled_for')
+        if scheduled_for:
+            if scheduled_for < timezone.now() + timedelta(minutes=40):
+                return Response({
+                    'detail': 'Scheduled delivery must be at least 45 minutes in advance.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
         with transaction.atomic():
             menu_item_ids = [item['menu_item'] for item in data['items']]
             menu_items = {
                 mi.id: mi for mi in MenuItem.objects.filter(
                     id__in=menu_item_ids, restaurant=restaurant
-                )
+                ).prefetch_related('variants', 'addon_groups__addons')
             }
 
             for item_data in data['items']:
@@ -399,16 +527,52 @@ class OrderCreateView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
-            # Compute Subtotal
+            # Compute Subtotal and item unit prices from DB
             subtotal = Decimal('0.00')
+            processed_items = []
+
             for item_data in data['items']:
                 mi = menu_items[item_data['menu_item']]
-                subtotal += mi.price * item_data['quantity']
+                item_qty = item_data['quantity']
+                variant_name = item_data.get('variant_name', '').strip()
+                addons_data = item_data.get('addons', [])
+
+                # Determine base / variant price
+                unit_price = mi.price
+                if variant_name:
+                    variant = mi.variants.filter(name__iexact=variant_name).first()
+                    if variant:
+                        unit_price = variant.price
+
+                # Validate and sum addons
+                validated_addons = []
+                if addons_data:
+                    for ad in addons_data:
+                        ad_id = ad.get('id')
+                        ad_obj = Addon.objects.filter(pk=ad_id, group__menu_item=mi, is_available=True).first()
+                        if ad_obj:
+                            unit_price += ad_obj.price
+                            validated_addons.append({'id': ad_obj.id, 'name': ad_obj.name, 'price': float(ad_obj.price)})
+
+                line_price = unit_price * item_qty
+                subtotal += line_price
+
+                processed_items.append({
+                    'menu_item': mi,
+                    'quantity': item_qty,
+                    'unit_price': unit_price,
+                    'price': line_price,
+                    'variant_name': variant_name,
+                    'addons': validated_addons,
+                })
+
+            # Check min order
+            if subtotal < restaurant.min_order:
+                return Response({
+                    'detail': f'Minimum order amount for {restaurant.name} is ₹{restaurant.min_order}.'
+                }, status=status.HTTP_400_BAD_REQUEST)
 
             # Compute Delivery Fee: 20 + 6 per km (max 80); free if subtotal >= 499
-            dist_meters = haversine(restaurant.lat, restaurant.lng, dest_lat, dest_lng)
-            dist_km = dist_meters / 1000.0
-
             if subtotal >= Decimal('499.00'):
                 delivery_fee = Decimal('0.00')
             else:
@@ -426,21 +590,25 @@ class OrderCreateView(APIView):
             if coupon_code:
                 try:
                     c = Coupon.objects.get(code=coupon_code, is_active=True)
-                    now = timezone.now()
-                    is_valid = True
-                    if c.valid_from and c.valid_from > now: is_valid = False
-                    if c.valid_to and c.valid_to < now: is_valid = False
-                    if subtotal < c.min_order: is_valid = False
-                    if c.first_order_only and Order.objects.filter(user=request.user).exclude(status='CANCELLED').exists():
-                        is_valid = False
+                    # Check restaurant restriction
+                    if not c.restaurant or c.restaurant_id == restaurant.id:
+                        now = timezone.now()
+                        is_valid = True
+                        if c.valid_from and c.valid_from > now: is_valid = False
+                        if c.valid_to and c.valid_to < now: is_valid = False
+                        if subtotal < c.min_order: is_valid = False
+                        if c.first_order_only and Order.objects.filter(user=request.user).exclude(status='CANCELLED').exists():
+                            is_valid = False
 
-                    if is_valid:
-                        if c.discount_type == 'PERCENT':
-                            discount = round((subtotal * c.value) / Decimal('100.0'), 2)
-                            if c.max_discount and discount > c.max_discount:
-                                discount = c.max_discount
+                        if is_valid:
+                            if c.discount_type == 'PERCENT':
+                                discount = round((subtotal * c.value) / Decimal('100.0'), 2)
+                                if c.max_discount and discount > c.max_discount:
+                                    discount = c.max_discount
+                            else:
+                                discount = min(subtotal, c.value)
                         else:
-                            discount = min(subtotal, c.value)
+                            coupon_code = ''
                     else:
                         coupon_code = ''
                 except Coupon.DoesNotExist:
@@ -452,12 +620,30 @@ class OrderCreateView(APIView):
             # Rider payout = 60% of delivery_fee + full tip
             rider_payout = round((delivery_fee * Decimal('0.60')) + tip, 2)
 
-            # Estimated minutes = restaurant delivery_time_min + 3 min per km
-            est_mins = restaurant.delivery_time_min + int(dist_km * 3)
+            # Estimated minutes = restaurant prep time + delivery time min + 3 min per km
+            prep_est = restaurant.prep_time_min or 20
+            est_mins = prep_est + int(dist_km * 3)
 
-            # Payment handling (test mode mock)
+            # Restaurant earning & commission
+            comm_pct = Decimal(str(restaurant.commission_percent or 15))
+            commission_amount = round((subtotal - discount) * (comm_pct / Decimal('100.0')), 2)
+            restaurant_earning = max(Decimal('0.00'), (subtotal - discount) - commission_amount)
+
+            # Payment handling
             payment_method = data.get('payment_method', 'COD')
-            payment_status = 'PAID' if payment_method in ['UPI', 'CARD'] else 'PENDING'
+            payment_status = 'PENDING'
+
+            if payment_method in ['UPI', 'CARD']:
+                payment_status = 'PAID'
+            elif payment_method == 'WALLET':
+                wallet, _ = Wallet.objects.get_or_create(user=request.user)
+                if wallet.balance < total:
+                    return Response({
+                        'detail': f'Insufficient wallet balance (₹{wallet.balance}). Please top up or choose another payment method.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                wallet.balance -= total
+                wallet.save(update_fields=['balance'])
+                payment_status = 'PAID'
 
             order = Order.objects.create(
                 user=request.user,
@@ -473,28 +659,51 @@ class OrderCreateView(APIView):
                 discount=discount,
                 tip=tip,
                 total=total,
+                restaurant_earning=restaurant_earning,
+                commission_amount=commission_amount,
                 coupon_code=coupon_code,
                 payment_method=payment_method,
                 payment_status=payment_status,
                 instructions=data.get('instructions', ''),
+                scheduled_for=scheduled_for,
                 rider_payout=rider_payout,
                 estimated_minutes=est_mins,
             )
 
-            # Create items
+            # Record wallet debit transaction after order ID is available
+            if payment_method == 'WALLET':
+                WalletTransaction.objects.create(
+                    wallet=wallet,
+                    amount=total,
+                    type='DEBIT',
+                    description=f'Payment for Order #{order.id}'
+                )
+
+            # Create items with variant and addon snapshots
             order_items = [
                 OrderItem(
                     order=order,
-                    menu_item=menu_items[item_data['menu_item']],
-                    quantity=item_data['quantity'],
-                    price=menu_items[item_data['menu_item']].price,
+                    menu_item=pi['menu_item'],
+                    quantity=pi['quantity'],
+                    price=pi['price'],
+                    unit_price=pi['unit_price'],
+                    variant_name=pi['variant_name'],
+                    addons=pi['addons'],
                 )
-                for item_data in data['items']
+                for pi in processed_items
             ]
             OrderItem.objects.bulk_create(order_items)
 
             # Create initial OrderEvent
             OrderEvent.objects.create(order=order, status='PLACED')
+
+            # Create user notification
+            Notification.objects.create(
+                user=request.user,
+                title='Order Placed Successfully! 🎉',
+                body=f'Your order #{order.id} from {restaurant.name} has been placed. Total: ₹{total}.',
+                order=order,
+            )
 
         full_order = Order.objects.select_related(
             'restaurant', 'delivery_partner'
@@ -507,6 +716,7 @@ class OrderListView(APIView):
     permission_classes = [IsCustomer]
 
     def get(self, request):
+        check_auto_cancel_orders()
         orders = Order.objects.filter(user=request.user).select_related(
             'restaurant', 'delivery_partner'
         ).prefetch_related('items__menu_item', 'events', 'review').order_by('-created_at')
@@ -520,9 +730,10 @@ class OrderListView(APIView):
 
 
 class OrderDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCustomer]
 
     def get(self, request, pk):
+        check_auto_cancel_orders()
         try:
             order = Order.objects.select_related(
                 'restaurant', 'delivery_partner'
@@ -543,13 +754,36 @@ class OrderCancelView(APIView):
 
         if order.status != 'PLACED':
             return Response(
-                {'detail': f'Cannot cancel order once it is {order.status}. Only PLACED orders can be cancelled.'},
+                {'detail': f'Cannot cancel order in "{order.get_status_display()}" status.'},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
         order.status = 'CANCELLED'
         order.save(update_fields=['status'])
         OrderEvent.objects.create(order=order, status='CANCELLED')
+
+        # If paid via wallet, refund balance
+        if order.payment_method == 'WALLET' and order.payment_status == 'PAID':
+            try:
+                wallet = Wallet.objects.get(user=request.user)
+                wallet.balance += order.total
+                wallet.save(update_fields=['balance'])
+                WalletTransaction.objects.create(
+                    wallet=wallet, amount=order.total, type='CREDIT',
+                    description=f'Refund for cancelled Order #{order.id}'
+                )
+                order.payment_status = 'REFUNDED'
+                order.save(update_fields=['payment_status'])
+            except Wallet.DoesNotExist:
+                pass
+
+        Notification.objects.create(
+            user=request.user,
+            title='Order Cancelled',
+            body=f'Order #{order.id} has been cancelled.',
+            order=order
+        )
+
         return Response({'status': 'CANCELLED', 'message': 'Order successfully cancelled.'})
 
 
@@ -569,10 +803,12 @@ class OrderReorderView(APIView):
                 available_items.append({
                     'id': mi.id,
                     'name': mi.name,
-                    'price': float(mi.price),
+                    'price': float(item.unit_price or mi.price),
                     'is_veg': mi.is_veg,
                     'image_url': mi.image_url,
                     'qty': item.quantity,
+                    'variant_name': item.variant_name,
+                    'addons': item.addons,
                 })
 
         return Response({
@@ -682,3 +918,88 @@ class ProfileView(APIView):
 
         profile.save()
         return Response(UserProfileSerializer(profile).data)
+
+
+# -------------------------------------------------------------
+# Customer Wallet, Notifications, Collections, Support
+# -------------------------------------------------------------
+class WalletView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        wallet, _ = Wallet.objects.get_or_create(user=request.user)
+        return Response(WalletSerializer(wallet).data)
+
+    def post(self, request):
+        amount = Decimal(str(request.data.get('amount', 0)))
+        if amount <= 0:
+            return Response({'detail': 'Top-up amount must be greater than zero.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        wallet, _ = Wallet.objects.get_or_create(user=request.user)
+        wallet.balance += amount
+        wallet.save(update_fields=['balance'])
+        tx = WalletTransaction.objects.create(
+            wallet=wallet,
+            amount=amount,
+            type='CREDIT',
+            description='Wallet Top-up'
+        )
+        return Response(WalletSerializer(wallet).data)
+
+
+class NotificationListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        notifications = Notification.objects.filter(user=request.user).order_by('-created_at')[:30]
+        unread_count = Notification.objects.filter(user=request.user, is_read=False).count()
+        return Response({
+            'unread_count': unread_count,
+            'notifications': NotificationSerializer(notifications, many=True).data
+        })
+
+    def patch(self, request):
+        notif_id = request.data.get('id')
+        if notif_id:
+            Notification.objects.filter(pk=notif_id, user=request.user).update(is_read=True)
+        else:
+            Notification.objects.filter(user=request.user).update(is_read=True)
+        return Response({'ok': True})
+
+
+class CollectionListView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        collections = Collection.objects.prefetch_related('restaurants').order_by('sort_order')
+        data = []
+        for col in collections:
+            rest_data = RestaurantListSerializer(
+                col.restaurants.filter(is_approved=True)[:6],
+                many=True,
+                context={'request': request}
+            ).data
+            data.append({
+                'id': col.id,
+                'name': col.name,
+                'slug': col.slug,
+                'description': col.description,
+                'image': col.image,
+                'restaurants': rest_data,
+            })
+        return Response(data)
+
+
+class SupportTicketView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        tickets = SupportTicket.objects.filter(user=request.user).order_by('-created_at')
+        return Response(SupportTicketSerializer(tickets, many=True).data)
+
+    def post(self, request):
+        s = SupportTicketSerializer(data=request.data)
+        if s.is_valid():
+            ticket = s.save(user=request.user)
+            return Response(SupportTicketSerializer(ticket).data, status=status.HTTP_201_CREATED)
+        return Response(s.errors, status=status.HTTP_400_BAD_REQUEST)

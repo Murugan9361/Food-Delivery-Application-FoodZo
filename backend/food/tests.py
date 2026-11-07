@@ -19,7 +19,8 @@ def make_user(username, role, password='testpass123'):
 def make_restaurant():
     return Restaurant.objects.create(
         name='Test Spice Corner', cuisine='South Indian', address='123 Test St, Chennai',
-        lat=Decimal('13.0418'), lng=Decimal('80.2341'), is_open=True, delivery_time_min=25
+        lat=Decimal('13.0418'), lng=Decimal('80.2341'), is_open=True, is_approved=True,
+        is_accepting_orders=True, delivery_radius_km=Decimal('10.0'), delivery_time_min=25
     )
 
 
@@ -272,3 +273,301 @@ class DeliveredTooFarTest(TestCase):
         resp = client.post(f'/api/delivery/orders/{order.id}/status/', {'status': 'DELIVERED'})
         self.assertEqual(resp.status_code, 400)
         self.assertIn('away', resp.data['detail'])
+
+
+
+# =============================================================
+# MODULE A & B & C TESTS (10 New Tests)
+# =============================================================
+from datetime import timedelta
+from django.utils import timezone
+from food.models import MenuCategory, ItemVariant, AddonGroup, Addon, Wallet, WalletTransaction, Notification
+
+
+class OwnerIsolationTest(TestCase):
+    def test_owner_cannot_access_or_modify_other_restaurant_data(self):
+        owner1 = make_user('own1', 'RESTAURANT_OWNER')
+        owner2 = make_user('own2', 'RESTAURANT_OWNER')
+
+        rest1 = Restaurant.objects.create(
+            name='Rest 1', owner=owner1, cuisine='South Indian', address='Addr 1',
+            lat=Decimal('13.04'), lng=Decimal('80.23'), is_approved=True, is_open=True
+        )
+        rest2 = Restaurant.objects.create(
+            name='Rest 2', owner=owner2, cuisine='North Indian', address='Addr 2',
+            lat=Decimal('13.05'), lng=Decimal('80.24'), is_approved=True, is_open=True
+        )
+
+        item2 = MenuItem.objects.create(restaurant=rest2, name='Butter Chicken', price=Decimal('250.00'))
+
+        client = APIClient()
+        client.force_authenticate(user=owner1)
+
+        # Owner 1 tries to edit Owner 2's item
+        resp = client.patch(f'/api/owner/items/{item2.id}/', {'name': 'Hacked Dish'})
+        self.assertEqual(resp.status_code, 404)
+        item2.refresh_from_db()
+        self.assertEqual(item2.name, 'Butter Chicken')
+
+
+class UnapprovedOwnerBlockedTest(TestCase):
+    def test_unapproved_owner_blocked_with_403(self):
+        owner = make_user('pending_own', 'RESTAURANT_OWNER')
+        Restaurant.objects.create(
+            name='Pending Diner', owner=owner, cuisine='Cafe', address='Beach Rd',
+            lat=Decimal('13.04'), lng=Decimal('80.23'), is_approved=False
+        )
+
+        client = APIClient()
+        client.force_authenticate(user=owner)
+        resp = client.get('/api/owner/categories/')
+        self.assertEqual(resp.status_code, 403)
+
+
+class OwnerOrderAcceptRejectTest(TestCase):
+    def test_owner_accept_and_reject_flow(self):
+        owner = make_user('own_accept', 'RESTAURANT_OWNER')
+        customer = make_user('cust_order', 'CUSTOMER')
+        rest = Restaurant.objects.create(
+            name='Active Cafe', owner=owner, cuisine='Cafe', address='MG Rd',
+            lat=Decimal('13.04'), lng=Decimal('80.23'), is_approved=True, is_open=True, is_accepting_orders=True
+        )
+        order = Order.objects.create(
+            user=customer, restaurant=rest, address='Home', phone='9876543210',
+            dest_lat=Decimal('13.041'), dest_lng=Decimal('80.231'), total=Decimal('200.00'), status='PLACED'
+        )
+
+        client = APIClient()
+        client.force_authenticate(user=owner)
+
+        # Accept
+        resp_acc = client.post(f'/api/owner/orders/{order.id}/accept/', {'prep_time_min': 25})
+        self.assertEqual(resp_acc.status_code, 200)
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'ACCEPTED')
+        self.assertEqual(order.prep_time_min, 25)
+
+        # Create another order to reject
+        order2 = Order.objects.create(
+            user=customer, restaurant=rest, address='Home', phone='9876543210',
+            dest_lat=Decimal('13.041'), dest_lng=Decimal('80.231'), total=Decimal('150.00'), status='PLACED'
+        )
+        resp_rej = client.post(f'/api/owner/orders/{order2.id}/reject/', {'reason': 'Out of ingredients'})
+        self.assertEqual(resp_rej.status_code, 200)
+        order2.refresh_from_db()
+        self.assertEqual(order2.status, 'REJECTED')
+        self.assertEqual(order2.rejection_reason, 'Out of ingredients')
+
+
+class AutoCancelStaleOrdersTest(TestCase):
+    def test_stale_order_auto_cancelled_with_wallet_refund(self):
+        from food.views.customer_views import check_auto_cancel_orders
+        customer = make_user('stale_cust', 'CUSTOMER')
+        rest = make_restaurant()
+
+        wallet = Wallet.objects.create(user=customer, balance=Decimal('50.00'))
+
+        order = Order.objects.create(
+            user=customer, restaurant=rest, address='Home', phone='9876543210',
+            dest_lat=Decimal('13.041'), dest_lng=Decimal('80.231'), total=Decimal('100.00'),
+            status='PLACED', payment_method='WALLET', payment_status='PAID'
+        )
+        # Manually backdate created_at to 6 minutes ago
+        six_mins_ago = timezone.now() - timedelta(minutes=6)
+        Order.objects.filter(pk=order.pk).update(created_at=six_mins_ago)
+
+        check_auto_cancel_orders()
+
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'CANCELLED')
+        self.assertEqual(order.payment_status, 'REFUNDED')
+        wallet.refresh_from_db()
+        self.assertEqual(wallet.balance, Decimal('150.00'))  # 50 + 100 refunded
+
+
+class OwnerAnalyticsTest(TestCase):
+    def test_analytics_aggregations(self):
+        owner = make_user('own_stats', 'RESTAURANT_OWNER')
+        cust = make_user('cust_stats', 'CUSTOMER')
+        rest = Restaurant.objects.create(
+            name='Stats Bistro', owner=owner, cuisine='Bistro', address='Church St',
+            lat=Decimal('13.04'), lng=Decimal('80.23'), is_approved=True, is_open=True
+        )
+
+        for _ in range(3):
+            Order.objects.create(
+                user=cust, restaurant=rest, address='Home', phone='9876543210',
+                dest_lat=Decimal('13.041'), dest_lng=Decimal('80.231'), total=Decimal('300.00'),
+                status='DELIVERED', payment_status='PAID'
+            )
+
+        client = APIClient()
+        client.force_authenticate(user=owner)
+        resp = client.get('/api/owner/analytics/')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data['total_orders'], 3)
+        self.assertEqual(resp.data['total_revenue'], 900.0)
+
+
+class VariantAndAddonPricingTest(TestCase):
+    def test_server_side_variant_and_addon_price_recalculation(self):
+        cust = make_user('cust_custom', 'CUSTOMER')
+        rest = Restaurant.objects.create(
+            name='Custom Diner', cuisine='Indian', address='Main Rd',
+            lat=Decimal('13.040'), lng=Decimal('80.230'), is_approved=True, is_open=True, is_accepting_orders=True
+        )
+        biryani = MenuItem.objects.create(restaurant=rest, name='Dum Biryani', price=Decimal('200.00'), is_available=True)
+        var_full = ItemVariant.objects.create(menu_item=biryani, name='Full', price=Decimal('350.00'))
+
+        grp = AddonGroup.objects.create(menu_item=biryani, name='Sides', min_select=0, max_select=2)
+        egg = Addon.objects.create(group=grp, name='Extra Egg', price=Decimal('20.00'), is_available=True)
+
+        client = APIClient()
+        client.force_authenticate(user=cust)
+
+        # Place order with Full variant (350) + Extra Egg (20) = 370 unit price
+        resp = client.post('/api/orders/create/', {
+            'restaurant': rest.id,
+            'address': 'Flat 1, Chennai',
+            'phone': '9876543210',
+            'dest_lat': Decimal('13.041'),
+            'dest_lng': Decimal('80.231'),
+            'items': [
+                {
+                    'menu_item': biryani.id,
+                    'quantity': 2,
+                    'variant_name': 'Full',
+                    'addons': [{'id': egg.id}]
+                }
+            ]
+        }, format='json')
+
+        self.assertEqual(resp.status_code, 201)
+        # Subtotal should be 370 * 2 = 740
+        self.assertEqual(Decimal(str(resp.data['subtotal'])), Decimal('740.00'))
+
+
+class DeliveryRadiusRejectionTest(TestCase):
+    def test_delivery_outside_radius_is_rejected(self):
+        cust = make_user('cust_far', 'CUSTOMER')
+        rest = Restaurant.objects.create(
+            name='Local Pizzeria', cuisine='Pizza', address='Local St',
+            lat=Decimal('13.0400'), lng=Decimal('80.2300'),
+            is_approved=True, is_open=True, is_accepting_orders=True,
+            delivery_radius_km=Decimal('5.0')
+        )
+        item = MenuItem.objects.create(restaurant=rest, name='Margherita', price=Decimal('250.00'), is_available=True)
+
+        client = APIClient()
+        client.force_authenticate(user=cust)
+
+        # Destination 15 km away (lat 13.15, lng 80.30)
+        resp = client.post('/api/orders/create/', {
+            'restaurant': rest.id,
+            'address': 'Far Away, Chennai',
+            'phone': '9876543210',
+            'dest_lat': Decimal('13.1800'),
+            'dest_lng': Decimal('80.3000'),
+            'items': [{'menu_item': item.id, 'quantity': 1}]
+        }, format='json')
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn('delivery radius', resp.data['detail'])
+
+
+class ScheduledOrderValidationTest(TestCase):
+    def test_scheduled_order_must_be_45_min_in_advance(self):
+        cust = make_user('cust_sched', 'CUSTOMER')
+        rest = Restaurant.objects.create(
+            name='Future Cafe', cuisine='Cafe', address='Future St',
+            lat=Decimal('13.0400'), lng=Decimal('80.2300'),
+            is_approved=True, is_open=True, is_accepting_orders=True
+        )
+        item = MenuItem.objects.create(restaurant=rest, name='Sandwich', price=Decimal('150.00'), is_available=True)
+
+        client = APIClient()
+        client.force_authenticate(user=cust)
+
+        # Schedule only 10 minutes from now (invalid)
+        too_soon = timezone.now() + timedelta(minutes=10)
+        resp = client.post('/api/orders/create/', {
+            'restaurant': rest.id,
+            'address': 'Home',
+            'phone': '9876543210',
+            'dest_lat': Decimal('13.0410'),
+            'dest_lng': Decimal('80.2310'),
+            'scheduled_for': too_soon.isoformat(),
+            'items': [{'menu_item': item.id, 'quantity': 1}]
+        }, format='json')
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn('45 minutes', resp.data['detail'])
+
+
+class RestaurantSpecificCouponTest(TestCase):
+    def test_coupon_restricted_to_other_restaurant_fails(self):
+        cust = make_user('cust_coup', 'CUSTOMER')
+        rest_a = Restaurant.objects.create(
+            name='Restaurant A', cuisine='A', address='A',
+            lat=Decimal('13.04'), lng=Decimal('80.23'), is_approved=True, is_open=True, is_accepting_orders=True
+        )
+        rest_b = Restaurant.objects.create(
+            name='Restaurant B', cuisine='B', address='B',
+            lat=Decimal('13.04'), lng=Decimal('80.23'), is_approved=True, is_open=True, is_accepting_orders=True
+        )
+        Coupon.objects.create(
+            code='ONLYA20', restaurant=rest_a, discount_type='PERCENT',
+            value=Decimal('20.00'), min_order=Decimal('100.00'), is_active=True
+        )
+
+        client = APIClient()
+        client.force_authenticate(user=cust)
+
+        resp = client.post('/api/coupons/validate/', {
+            'code': 'ONLYA20',
+            'subtotal': '200.00',
+            'restaurant_id': rest_b.id,
+        })
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn('valid only at Restaurant A', resp.data['detail'])
+
+
+class WalletPaymentAndRefundTest(TestCase):
+    def test_wallet_payment_deduction_and_cancel_refund(self):
+        cust = make_user('cust_wall', 'CUSTOMER')
+        rest = Restaurant.objects.create(
+            name='Wallet Cafe', cuisine='Cafe', address='Wallet St',
+            lat=Decimal('13.04'), lng=Decimal('80.23'), is_approved=True, is_open=True, is_accepting_orders=True
+        )
+        item = MenuItem.objects.create(restaurant=rest, name='Salad', price=Decimal('200.00'), is_available=True)
+
+        wallet = Wallet.objects.create(user=cust, balance=Decimal('500.00'))
+
+        client = APIClient()
+        client.force_authenticate(user=cust)
+
+        # Place order with WALLET
+        resp = client.post('/api/orders/create/', {
+            'restaurant': rest.id,
+            'address': 'Home',
+            'phone': '9876543210',
+            'dest_lat': Decimal('13.0410'),
+            'dest_lng': Decimal('80.2310'),
+            'payment_method': 'WALLET',
+            'items': [{'menu_item': item.id, 'quantity': 1}]
+        }, format='json')
+
+        self.assertEqual(resp.status_code, 201)
+        order_id = resp.data['id']
+        total = Decimal(str(resp.data['total']))
+
+        wallet.refresh_from_db()
+        self.assertEqual(wallet.balance, Decimal('500.00') - total)
+
+        # Cancel order
+        resp_cancel = client.post(f'/api/orders/{order_id}/cancel/')
+        self.assertEqual(resp_cancel.status_code, 200)
+
+        wallet.refresh_from_db()
+        self.assertEqual(wallet.balance, Decimal('500.00'))  # Full refund restored

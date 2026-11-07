@@ -1,8 +1,15 @@
-from django.core.management.base import BaseCommand
-from django.contrib.auth.models import User
+import random
+from datetime import timedelta
 from decimal import Decimal
+
+from django.contrib.auth.models import User
+from django.core.management.base import BaseCommand
+from django.utils import timezone
+
 from food.models import (
-    UserProfile, Restaurant, MenuItem, Coupon, Address, Review, Order, OrderItem
+    UserProfile, Restaurant, MenuCategory, MenuItem, ItemVariant,
+    AddonGroup, Addon, Coupon, Address, Review, Order, OrderItem,
+    OrderEvent, Wallet, WalletTransaction, Notification, Collection, SupportTicket
 )
 
 
@@ -10,7 +17,19 @@ class Command(BaseCommand):
     help = 'Seed database with FoodZo premium Swiggy-style demo data'
 
     def handle(self, *args, **options):
-        # 1. Create demo users
+        # 1. Create superuser admin
+        admin_user, created = User.objects.get_or_create(
+            username='admin', defaults={'email': 'admin@foodzo.com', 'is_staff': True, 'is_superuser': True}
+        )
+        if created:
+            admin_user.set_password('admin1234')
+            admin_user.save()
+        UserProfile.objects.update_or_create(
+            user=admin_user,
+            defaults={'role': 'ADMIN', 'phone': '9999999999', 'full_name': 'System Administrator'}
+        )
+
+        # 2. Create demo customer
         demo_cust, created = User.objects.get_or_create(
             username='demo', defaults={'email': 'demo@foodzo.com'}
         )
@@ -22,6 +41,17 @@ class Command(BaseCommand):
             defaults={'role': 'CUSTOMER', 'phone': '9876543210', 'full_name': 'Karthik Raja'}
         )
 
+        # Create wallet with ₹200 balance for demo customer
+        wallet, _ = Wallet.objects.get_or_create(user=demo_cust)
+        wallet.balance = Decimal('200.00')
+        wallet.save(update_fields=['balance'])
+        if not wallet.transactions.exists():
+            WalletTransaction.objects.create(
+                wallet=wallet, amount=Decimal('200.00'), type='CREDIT',
+                description='Welcome bonus FoodZo Cash'
+            )
+
+        # 3. Create demo delivery partner
         demo_rider, created = User.objects.get_or_create(
             username='rider', defaults={'email': 'rider@foodzo.com'}
         )
@@ -33,7 +63,47 @@ class Command(BaseCommand):
             defaults={'role': 'DELIVERY', 'phone': '9876543211', 'full_name': 'Murugan Selvam', 'is_online': True}
         )
 
-        # Saved Address for Demo Customer
+        # 4. Create Approved Restaurant Owner
+        owner1, created = User.objects.get_or_create(
+            username='owner1', defaults={'email': 'owner1@foodzo.com'}
+        )
+        if created:
+            owner1.set_password('owner1234')
+            owner1.save()
+        UserProfile.objects.update_or_create(
+            user=owner1,
+            defaults={'role': 'RESTAURANT_OWNER', 'phone': '9876543220', 'full_name': 'Annamalai Chettiar'}
+        )
+
+        # 5. Create Pending Restaurant Owner
+        owner2, created = User.objects.get_or_create(
+            username='owner2', defaults={'email': 'owner2@foodzo.com'}
+        )
+        if created:
+            owner2.set_password('owner2345')
+            owner2.save()
+        UserProfile.objects.update_or_create(
+            user=owner2,
+            defaults={'role': 'RESTAURANT_OWNER', 'phone': '9876543221', 'full_name': 'Priya Sundaram'}
+        )
+
+        # Pending restaurant owned by owner2
+        Restaurant.objects.update_or_create(
+            owner=owner2,
+            defaults={
+                'name': 'The Coastal Catch',
+                'cuisine': 'Seafood',
+                'cuisines': 'Seafood, South Indian',
+                'address': '18, Marina Beach Road, Santhome, Chennai',
+                'lat': Decimal('13.0335'),
+                'lng': Decimal('80.2785'),
+                'is_approved': False,
+                'is_open': False,
+                'is_accepting_orders': False,
+            }
+        )
+
+        # Saved Addresses for Demo Customer
         Address.objects.get_or_create(
             user=demo_cust,
             label='Home',
@@ -49,259 +119,365 @@ class Command(BaseCommand):
             user=demo_cust,
             label='Work',
             defaults={
-                'address_line': 'Tidel Park, 6th Floor, Rajiv Gandhi Salai, Taramani, Chennai',
-                'landmark': 'Next to Ascendas IT Park',
-                'lat': Decimal('12.9890'),
-                'lng': Decimal('80.2480'),
+                'address_line': 'Tidel Park, 5th Floor, Rajiv Gandhi IT Expressway, Taramani, Chennai',
+                'landmark': 'Near CSIR Road Junction',
+                'lat': Decimal('12.9892'),
+                'lng': Decimal('80.2476'),
                 'is_default': False,
             }
         )
 
-        # 2. Coupons
-        coupons = [
-            {'code': 'WELCOME50', 'description': '50% OFF up to ₹100 on your first order', 'discount_type': 'PERCENT', 'value': 50, 'min_order': 149, 'max_discount': 100, 'first_order_only': True},
-            {'code': 'FLAT75', 'description': 'Flat ₹75 OFF on orders above ₹399', 'discount_type': 'FLAT', 'value': 75, 'min_order': 399, 'max_discount': 75, 'first_order_only': False},
-            {'code': 'FREEDEL', 'description': 'Free Delivery on orders above ₹199', 'discount_type': 'FLAT', 'value': 40, 'min_order': 199, 'max_discount': 40, 'first_order_only': False},
-            {'code': 'FEAST100', 'description': 'Flat ₹100 OFF on party orders above ₹599', 'discount_type': 'FLAT', 'value': 100, 'min_order': 599, 'max_discount': 100, 'first_order_only': False},
-            {'code': 'SWEET20', 'description': '20% OFF on all gourmet desserts', 'discount_type': 'PERCENT', 'value': 20, 'min_order': 199, 'max_discount': 80, 'first_order_only': False},
-            {'code': 'SUPER30', 'description': '30% OFF up to ₹150 on weekend specials', 'discount_type': 'PERCENT', 'value': 30, 'min_order': 499, 'max_discount': 150, 'first_order_only': False},
-        ]
-        for c in coupons:
-            Coupon.objects.update_or_create(code=c['code'], defaults=c)
-
-        # 3. Eight Chennai Restaurants with 8-12 dishes each
+        # 6. Seed Restaurants (Chennai coordinates)
         restaurants_data = [
+            {
+                'name': 'Anjappar Chettinad Restaurant',
+                'owner': owner1,
+                'cuisine': 'Chettinad',
+                'cuisines': 'Chettinad, Biryani, South Indian',
+                'address': '7, Usman Road, T. Nagar, Chennai',
+                'lat': Decimal('13.0405'),
+                'lng': Decimal('80.2335'),
+                'avg_rating': Decimal('4.5'),
+                'rating_count': 1420,
+                'delivery_time_min': 28,
+                'price_for_two': 500,
+                'is_pure_veg': False,
+                'is_approved': True,
+                'is_open': True,
+                'is_accepting_orders': True,
+                'prep_time_min': 20,
+                'delivery_radius_km': Decimal('8.0'),
+                'commission_percent': Decimal('15.0'),
+                'offer_text': '50% OFF up to ₹100',
+                'image_url': 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80',
+                'banner_url': 'https://images.unsplash.com/photo-1544025162-d76694265947?w=1200&auto=format&fit=crop&q=80',
+            },
             {
                 'name': 'Murugan Idli Shop',
                 'cuisine': 'South Indian',
-                'cuisines': 'South Indian, Tiffin, Filter Coffee',
-                'address': '77 Gandhi Nagar, T. Nagar, Chennai 600017',
-                'image_url': 'https://images.unsplash.com/photo-1630383249896-424e482df921?w=600&auto=format&fit=crop&q=80',
-                'banner_url': 'https://images.unsplash.com/photo-1630383249896-424e482df921?w=1200&auto=format&fit=crop&q=80',
-                'lat': Decimal('13.0418'), 'lng': Decimal('80.2341'),
-                'is_open': True, 'is_pure_veg': True,
-                'avg_rating': Decimal('4.6'), 'rating_count': 1420,
-                'delivery_time_min': 22, 'price_for_two': 250,
-                'offer_text': '20% OFF UPTO ₹50',
-                'items': [
-                    {'name': 'Ghee Podi Idli (3 pcs)', 'category': 'Breakfast & Tiffin', 'description': 'Soft idlis smothered in fragrant gunpowder podi and desi ghee', 'price': 95, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1630383249896-424e482df921?w=300'},
-                    {'name': 'Crispy Medu Vada (2 pcs)', 'category': 'Breakfast & Tiffin', 'description': 'Golden fried urad dal fritters served with 4 fresh chutneys and sambar', 'price': 65, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1601050690597-df0568f70950?w=300'},
-                    {'name': 'Special Masala Dosa', 'category': 'Dosas & Crepes', 'description': 'Paper thin golden crepe with spiced mashed potato filling', 'price': 110, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?w=300'},
-                    {'name': 'Ghee Roast Dosa', 'category': 'Dosas & Crepes', 'description': 'Extra crisp cone shaped dosa roasted in pure melted ghee', 'price': 130, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=300'},
-                    {'name': 'Onion Rava Masala Dosa', 'category': 'Dosas & Crepes', 'description': 'Semolina batter dosa with chopped green chilies and onions', 'price': 125, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=300'},
-                    {'name': 'Ven Pongal with Sambar', 'category': 'Main Course', 'description': 'Steaming hot rice and yellow lentil porridge with cashews and peppercorns', 'price': 90, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1630383249896-424e482df921?w=300'},
-                    {'name': 'Curd Rice with Pomegranate', 'category': 'Main Course', 'description': 'Cool tempered yogurt rice garnished with fresh mustard and pomegranate', 'price': 80, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=300'},
-                    {'name': 'Traditional Filter Coffee', 'category': 'Beverages', 'description': 'Frothy South Indian chicory infused brew served piping hot in brass dabarah', 'price': 45, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1517705008128-361805174919?w=300'},
-                ]
+                'cuisines': 'South Indian, Pure Veg, Breakfast',
+                'address': '46/1, North Usman Road, T. Nagar, Chennai',
+                'lat': Decimal('13.0430'),
+                'lng': Decimal('80.2345'),
+                'avg_rating': Decimal('4.6'),
+                'rating_count': 3240,
+                'delivery_time_min': 22,
+                'price_for_two': 250,
+                'is_pure_veg': True,
+                'is_approved': True,
+                'is_open': True,
+                'is_accepting_orders': True,
+                'prep_time_min': 15,
+                'delivery_radius_km': Decimal('6.0'),
+                'offer_text': '20% OFF up to ₹50',
+                'image_url': 'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=600&auto=format&fit=crop&q=80',
+                'banner_url': 'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=1200&auto=format&fit=crop&q=80',
             },
             {
-                'name': 'Dindigul Thalappakatti',
+                'name': 'Dindigul Thalappakatti Biryani',
                 'cuisine': 'Biryani',
-                'cuisines': 'Biryani, Seeraga Samba, Chettinad, Mughlai',
-                'address': '18 Venkatnarayana Road, T. Nagar, Chennai 600017',
+                'cuisines': 'Biryani, Non-Veg, Barbecue',
+                'address': '12, Cathedral Road, Gopalapuram, Chennai',
+                'lat': Decimal('13.0485'),
+                'lng': Decimal('80.2520'),
+                'avg_rating': Decimal('4.4'),
+                'rating_count': 2100,
+                'delivery_time_min': 35,
+                'price_for_two': 650,
+                'is_pure_veg': False,
+                'is_approved': True,
+                'is_open': True,
+                'is_accepting_orders': True,
+                'prep_time_min': 25,
+                'delivery_radius_km': Decimal('10.0'),
+                'offer_text': 'Flat ₹75 OFF on Biryani',
                 'image_url': 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=600&auto=format&fit=crop&q=80',
                 'banner_url': 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=1200&auto=format&fit=crop&q=80',
-                'lat': Decimal('13.0385'), 'lng': Decimal('80.2355'),
-                'is_open': True, 'is_pure_veg': False,
-                'avg_rating': Decimal('4.5'), 'rating_count': 3280,
-                'delivery_time_min': 28, 'price_for_two': 550,
-                'offer_text': 'FLAT ₹75 OFF ABOVE ₹399',
-                'items': [
-                    {'name': 'Thalappakatti Mutton Biryani', 'category': 'Biryani Specials', 'description': 'Legendary short grain seeraga samba rice cooked with tender farm mutton', 'price': 345, 'is_veg': False, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=300'},
-                    {'name': 'Thalappakatti Chicken Biryani', 'category': 'Biryani Specials', 'description': 'Seeraga samba rice cooked with spiced succulent country chicken pieces', 'price': 275, 'is_veg': False, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=300'},
-                    {'name': 'Black Pepper Chicken Dry', 'category': 'Starters', 'description': 'Spicy stir fried chicken with fresh crushed Malabar black peppercorns', 'price': 230, 'is_veg': False, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1565557623262-b51c2513a641?w=300'},
-                    {'name': 'Mutton Sukka Varuval', 'category': 'Starters', 'description': 'Dry roast boneless mutton cooked in dark roasted aromatic spices', 'price': 320, 'is_veg': False, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1567188040759-fb8a883dc6d6?w=300'},
-                    {'name': 'Chicken 65 (Boneless)', 'category': 'Starters', 'description': 'Chennai classic deep fried spiced chicken bites with curry leaves', 'price': 210, 'is_veg': False, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1565557623262-b51c2513a641?w=300'},
-                    {'name': 'Chettinad Egg Curry', 'category': 'Gravies', 'description': 'Boiled eggs in a fiery shallot and coconut based Chettinad masala gravy', 'price': 170, 'is_veg': False, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=300'},
-                    {'name': 'Malabar Parotta (2 pcs)', 'category': 'Breads', 'description': 'Flaky layered Kerala style flatbread tossed on a hot griddle', 'price': 60, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1601050690597-df0568f70950?w=300'},
-                    {'name': 'Rose Milk Thalappakatti', 'category': 'Desserts', 'description': 'Nostalgic cold fragrant rose syrup blended with boiled thickened chilled milk', 'price': 65, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1551024709-8f23befc6f87?w=300'},
-                ]
             },
             {
-                'name': 'Little Italy Trattoria',
-                'cuisine': 'Pizza',
-                'cuisines': 'Pizza, Italian, Pasta, Wood Fired, Salad',
-                'address': 'E-45, 2nd Avenue, Besant Nagar, Chennai 600090',
-                'image_url': 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=600&auto=format&fit=crop&q=80',
-                'banner_url': 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=1200&auto=format&fit=crop&q=80',
-                'lat': Decimal('12.9995'), 'lng': Decimal('80.2670'),
-                'is_open': True, 'is_pure_veg': True,
-                'avg_rating': Decimal('4.7'), 'rating_count': 940,
-                'delivery_time_min': 32, 'price_for_two': 800,
-                'offer_text': 'BUY 1 GET 1 ON PASTA',
-                'items': [
-                    {'name': 'Margherita Gourmet Pizza', 'category': 'Wood Fired Pizzas', 'description': 'San Marzano tomato sauce, fresh mozzarella di bufala, and fragrant basil', 'price': 395, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=300'},
-                    {'name': 'Quattro Formaggi Pizza', 'category': 'Wood Fired Pizzas', 'description': 'Decadent 4 cheese blend: mozzarella, gorgonzola, parmesan, and provolone', 'price': 490, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1534308983496-4fabb1a015ee?w=300'},
-                    {'name': 'Spicy Peri-Peri Paneer Pizza', 'category': 'Wood Fired Pizzas', 'description': 'Charred cottage cheese cubes, bell peppers, pickled jalapeños, and spiced drizzle', 'price': 445, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=300'},
-                    {'name': 'Fettuccine Alfredo con Funghi', 'category': 'Pasta & Risotto', 'description': 'Creamy parmesan butter sauce with sautéed wild button mushrooms and parsley', 'price': 380, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1621996346565-e3d5d6281728?w=300'},
-                    {'name': 'Penne all Arrabbiata', 'category': 'Pasta & Risotto', 'description': 'Spicy garlic infused tomato pomodoro sauce with chili flakes and black olives', 'price': 340, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1551183053-bf91a1d81141?w=300'},
-                    {'name': 'Garlic Bread with Melted Cheese', 'category': 'Appetizers', 'description': 'Artisan French baguette toasted with herbed garlic butter and pull-apart mozzarella', 'price': 180, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1573140247632-f8fd74997d5c?w=300'},
-                    {'name': 'Classic Tiramisu al Mascarpone', 'category': 'Desserts', 'description': 'Espresso dipped savoiardi ladyfingers layered with whipped mascarpone cream', 'price': 240, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1571877227200-a0d98ea607e9?w=300'},
-                    {'name': 'Iced Lemon Peach Tea', 'category': 'Beverages', 'description': 'Fresh brewed Earl Grey tea infused with ripe peach puree and lemon slice', 'price': 120, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?w=300'},
-                ]
-            },
-            {
-                'name': 'Copper Chimney',
-                'cuisine': 'North Indian',
-                'cuisines': 'North Indian, Mughlai, Tandoor, Kebabs, Biryani',
-                'address': '73 Cathedral Road, Gopalapuram, Chennai 600086',
-                'image_url': 'https://images.unsplash.com/photo-1585937421612-70a008356fbe?w=600&auto=format&fit=crop&q=80',
-                'banner_url': 'https://images.unsplash.com/photo-1585937421612-70a008356fbe?w=1200&auto=format&fit=crop&q=80',
-                'lat': Decimal('13.0480'), 'lng': Decimal('80.2520'),
-                'is_open': True, 'is_pure_veg': False,
-                'avg_rating': Decimal('4.4'), 'rating_count': 1860,
-                'delivery_time_min': 35, 'price_for_two': 650,
-                'offer_text': '₹100 OFF ON PARTY ORDERS',
-                'items': [
-                    {'name': 'Butter Chicken (Murgh Makhani)', 'category': 'Curries & Gravies', 'description': 'Smoked tandoori chicken simmered in rich satin smooth tomato butter gravy', 'price': 360, 'is_veg': False, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1588166524941-3bf61a9c41db?w=300'},
-                    {'name': 'Paneer Tikka Masala', 'category': 'Curries & Gravies', 'description': 'Clay oven charred cottage cheese in velvety onion tomato gravy with fenugreek', 'price': 310, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=300'},
-                    {'name': 'Dal Makhani Slow Cooked', 'category': 'Curries & Gravies', 'description': 'Black lentils simmered overnight on charcoal fire with cream and churned butter', 'price': 260, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=300'},
-                    {'name': 'Tandoori Murgh (Half)', 'category': 'Tandoor & Kebabs', 'description': 'Whole chicken marinated in Kashmiri chili yogurt spice blend and roasted in clay oven', 'price': 295, 'is_veg': False, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1599488615731-7e5c2823ff28?w=300'},
-                    {'name': 'Bhatti Da Murgh Tikka', 'category': 'Tandoor & Kebabs', 'description': 'Charred boneless chicken marinated in roasted gram flour and carom seeds', 'price': 285, 'is_veg': False, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1565557623262-b51c2513a641?w=300'},
-                    {'name': 'Butter Garlic Naan', 'category': 'Breads', 'description': 'Soft leavened tandoor bread topped with minced garlic cloves and fresh coriander', 'price': 70, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1601050690597-df0568f70950?w=300'},
-                    {'name': 'Amritsari Kulcha', 'category': 'Breads', 'description': 'Crisp flaky bread stuffed with spiced potatoes and fresh pomegranate seeds', 'price': 85, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1601050690597-df0568f70950?w=300'},
-                    {'name': 'Gulab Jamun (2 pcs)', 'category': 'Desserts', 'description': 'Warm golden fried khoya dumplings soaked in rose and cardamom sugar syrup', 'price': 90, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1551024709-8f23befc6f87?w=300'},
-                ]
-            },
-            {
-                'name': 'Mainland China & Dim Sum',
-                'cuisine': 'Chinese',
-                'cuisines': 'Chinese, Asian, Dim Sum, Noodles, Seafood',
-                'address': '5 Phoenix Marketcity, Velachery, Chennai 600042',
-                'image_url': 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=600&auto=format&fit=crop&q=80',
-                'banner_url': 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=1200&auto=format&fit=crop&q=80',
-                'lat': Decimal('12.9915'), 'lng': Decimal('80.2170'),
-                'is_open': True, 'is_pure_veg': False,
-                'avg_rating': Decimal('4.5'), 'rating_count': 1120,
-                'delivery_time_min': 38, 'price_for_two': 700,
-                'offer_text': '20% OFF ON DIMSUMS',
-                'items': [
-                    {'name': 'Steamed Chicken Sui Mai', 'category': 'Dim Sum', 'description': 'Open face delicate dumplings stuffed with minced chicken, scallions and water chestnuts', 'price': 260, 'is_veg': False, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1496116218417-1a781b1c416c?w=300'},
-                    {'name': 'Crystal Truffle Edamame Dumpling', 'category': 'Dim Sum', 'description': 'Translucent potato starch skins packed with crushed edamame and truffle aroma', 'price': 280, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1541696432-82c6da8ce7bf?w=300'},
-                    {'name': 'Schezwan Chilli Chicken Dry', 'category': 'Starters', 'description': 'Wok tossed chicken with dried red chilies, Sichuan peppercorns and spring onion greens', 'price': 290, 'is_veg': False, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1565557623262-b51c2513a641?w=300'},
-                    {'name': 'Crispy Chilli Baby Corn', 'category': 'Starters', 'description': 'Crunchy battered baby corn tossed in soy vinegar garlic sauce', 'price': 230, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=300'},
-                    {'name': 'Hakka Noodles (Chicken)', 'category': 'Noodles & Rice', 'description': 'Smoky wok tossed wheat noodles with shredded chicken and crunchy julienned veggies', 'price': 270, 'is_veg': False, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=300'},
-                    {'name': 'Yangzhou Fried Rice (Veg)', 'category': 'Noodles & Rice', 'description': 'Fragrant jasmine rice wok tossed with diced sweet corn, carrots, beans and sesame oil', 'price': 240, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1603133872878-684f208fb84b?w=300'},
-                    {'name': 'Hot & Sour Soup', 'category': 'Soups', 'description': 'Spicy tangy soup infused with shiitake mushrooms, tofu, bamboo shoots and cracked pepper', 'price': 170, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1547592166-23ac45744acd?w=300'},
-                    {'name': 'Darsaan with Vanilla Ice Cream', 'category': 'Desserts', 'description': 'Crispy fried honey glazed wonton noodles sprinkled with toasted sesame seeds', 'price': 190, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1551024709-8f23befc6f87?w=300'},
-                ]
-            },
-            {
-                'name': 'Ibaco Artisan Ice Cream',
-                'cuisine': 'Desserts',
-                'cuisines': 'Desserts, Ice Cream, Cakes, Waffles, Shakes',
-                'address': '22 Khader Nawaz Khan Road, Nungambakkam, Chennai 600006',
-                'image_url': 'https://images.unsplash.com/photo-1501443762994-82bd5dace89a?w=600&auto=format&fit=crop&q=80',
-                'banner_url': 'https://images.unsplash.com/photo-1501443762994-82bd5dace89a?w=1200&auto=format&fit=crop&q=80',
-                'lat': Decimal('13.0610'), 'lng': Decimal('80.2450'),
-                'is_open': True, 'is_pure_veg': True,
-                'avg_rating': Decimal('4.8'), 'rating_count': 2410,
-                'delivery_time_min': 18, 'price_for_two': 350,
-                'offer_text': '20% OFF CODE SWEET20',
-                'items': [
-                    {'name': 'Belgian Dark Chocolate Scoop', 'category': 'Ice Cream Scoops', 'description': '70% pure cocoa Belgian chocolate ice cream with bittersweet chocolate shavings', 'price': 130, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1563805042-7684c019e1cb?w=300'},
-                    {'name': 'Alphonso Mango Delight Tub (500ml)', 'category': 'Tubs & Packs', 'description': 'Crafted with 100% Ratnagiri Alphonso mango pulp and fresh cream', 'price': 295, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1501443762994-82bd5dace89a?w=300'},
-                    {'name': 'Swiss Roasted Almond', 'category': 'Ice Cream Scoops', 'description': 'Velvety vanilla infused cream with hand-roasted golden caramel almond chunks', 'price': 140, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1497034825429-c343d7c6a68f?w=300'},
-                    {'name': 'Lotus Biscoff Waffle Sundae', 'category': 'Sundaes & Waffles', 'description': 'Crispy Belgian waffle topped with Biscoff spread, speculoos crumbs and vanilla scoop', 'price': 220, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1562376552-0d160a2f238d?w=300'},
-                    {'name': 'Red Velvet Ice Cream Cake Slice', 'category': 'Ice Cream Cakes', 'description': 'Layers of moist red velvet sponge and white chocolate cream cheese gelato', 'price': 185, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1578985545062-69928b1d9587?w=300'},
-                    {'name': 'Nutty Salted Caramel Tub (500ml)', 'category': 'Tubs & Packs', 'description': 'Gourmet salted caramel swirl with roasted cashew nut pralines', 'price': 310, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1501443762994-82bd5dace89a?w=300'},
-                    {'name': 'Thick Ferrero Rocher Shake', 'category': 'Beverages', 'description': 'Chocolate hazelnut milkshake blended with whole Ferrero Rocher chocolate balls', 'price': 195, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1572490122747-3968b75cc699?w=300'},
-                    {'name': 'Pistachio Kulfi Bar', 'category': 'Kulfis', 'description': 'Traditional malai kulfi stick studded with slow roasted Iranian pistachios', 'price': 90, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1501443762994-82bd5dace89a?w=300'},
-                ]
-            },
-            {
-                'name': 'The Salad Company & Bowls',
-                'cuisine': 'Healthy',
-                'cuisines': 'Healthy, Salads, Protein Bowls, Keto, Smoothies',
-                'address': '14 Harrington Road, Chetpet, Chennai 600031',
-                'image_url': 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=600&auto=format&fit=crop&q=80',
-                'banner_url': 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=1200&auto=format&fit=crop&q=80',
-                'lat': Decimal('13.0710'), 'lng': Decimal('80.2390'),
-                'is_open': True, 'is_pure_veg': False,
-                'avg_rating': Decimal('4.6'), 'rating_count': 680,
-                'delivery_time_min': 24, 'price_for_two': 450,
-                'offer_text': 'FREE DETOX DRINK ON ₹350',
-                'items': [
-                    {'name': 'Mediterranean Falafel Bowl', 'category': 'Warm Grain Bowls', 'description': 'Crispy baked chickpea falafels on quinoa with lemon tahini, beet hummus and feta', 'price': 280, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=300'},
-                    {'name': 'Grilled Teriyaki Chicken Bowl', 'category': 'Warm Grain Bowls', 'description': 'Lean grilled chicken breast glazed with house teriyaki sauce, brown rice, and broccoli', 'price': 320, 'is_veg': False, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=300'},
-                    {'name': 'Superfood Avocado Kale Salad', 'category': 'Cold Salad Bowls', 'description': 'Baby kale, sliced Hass avocado, dried cranberries, toasted pumpkin seeds, apple cider vinaigrette', 'price': 295, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1540420773420-3366772f4999?w=300'},
-                    {'name': 'Smoked Paneer Protein Salad', 'category': 'Cold Salad Bowls', 'description': 'Spiced grilled low-fat paneer, edamame, cherry tomatoes, and mint lime dressing', 'price': 260, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=300'},
-                    {'name': 'Zucchini Pesto Roll Wrap', 'category': 'Wraps & Sandwiches', 'description': 'Whole wheat tortilla roll stuffed with basil pesto, grilled zucchini and bocconcini', 'price': 210, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1509722747041-616f39b57569?w=300'},
-                    {'name': 'Avocado Sourdough Toast', 'category': 'Wraps & Sandwiches', 'description': 'Artisan toasted sourdough smeared with chunky guac, microgreens and chili oil', 'price': 230, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1588137378633-dea1336ce1e2?w=300'},
-                    {'name': 'Cold Pressed Detox Green Juice', 'category': 'Beverages', 'description': 'Zero added sugar fresh pressed blend of celery, green apple, cucumber, and ginger', 'price': 140, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1540420773420-3366772f4999?w=300'},
-                    {'name': 'Berry Blast Protein Smoothie', 'category': 'Beverages', 'description': 'Blueberries, strawberries, Greek yogurt, whey protein isolate and chia seeds', 'price': 180, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1553530666-ba11a7da3888?w=300'},
-                ]
-            },
-            {
-                'name': 'Sangeetha Vegetarian Feast',
+                'name': 'Sangeetha Veg Restaurant',
                 'cuisine': 'South Indian',
-                'cuisines': 'South Indian, North Indian, Thali, Chaat',
-                'address': '24 Usman Road, T. Nagar, Chennai 600017',
-                'image_url': 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=600&auto=format&fit=crop&q=80',
-                'banner_url': 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=1200&auto=format&fit=crop&q=80',
-                'lat': Decimal('13.0390'), 'lng': Decimal('80.2335'),
-                'is_open': True, 'is_pure_veg': True,
-                'avg_rating': Decimal('4.4'), 'rating_count': 1650,
-                'delivery_time_min': 25, 'price_for_two': 300,
-                'offer_text': 'MIN ₹150 ORDER',
-                'items': [
-                    {'name': 'South Indian Executive Meals', 'category': 'Thali & Meals', 'description': 'Steamed Ponni rice, Sambar, Rasam, 2 Kootu, Poriyal, Appalam, Curd and Payasam', 'price': 165, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=300'},
-                    {'name': 'Chole Bhature (2 pcs)', 'category': 'North Indian Tiffin', 'description': 'Grand puffed bhaturas served with spicy Punjabi chickpea masala and pickled onion', 'price': 140, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1626777552726-4a6b54c97e46?w=300'},
-                    {'name': 'Pani Puri Platter (8 pcs)', 'category': 'Chaat Specials', 'description': 'Crispy puris packed with spiced sprouts, accompanied by chilled mint and sweet tamarind water', 'price': 85, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1601050690597-df0568f70950?w=300'},
-                    {'name': 'Dahi Papdi Chaat', 'category': 'Chaat Specials', 'description': 'Crisp flour crackers smothered in sweetened beaten curd, sev, and zesty chutneys', 'price': 95, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1601050690597-df0568f70950?w=300'},
-                    {'name': 'Paneer Pulao with Raita', 'category': 'Rice Bowls', 'description': 'Fragrant basmati rice tossed with fresh pan-fried paneer cubes and whole spices', 'price': 175, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1633945274405-b6c8069047b0?w=300'},
-                    {'name': 'Poori Masala (3 pcs)', 'category': 'Tiffin', 'description': 'Fluffy golden wheat pooris served with tempered South Indian potato subzi', 'price': 85, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1601050690597-df0568f70950?w=300'},
-                    {'name': 'Rava Kesari with Cashews', 'category': 'Desserts', 'description': 'Golden semolina sweet pudding roasted in pure cow ghee and fragrant saffron', 'price': 60, 'is_veg': True, 'is_bestseller': False, 'image_url': 'https://images.unsplash.com/photo-1551024709-8f23befc6f87?w=300'},
-                    {'name': 'Masala Chaas Buttermilk', 'category': 'Beverages', 'description': 'Refreshing churned spiced buttermilk with crushed ginger, green chili, and cilantro', 'price': 40, 'is_veg': True, 'is_bestseller': True, 'image_url': 'https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?w=300'},
-                ]
+                'cuisines': 'South Indian, North Indian, Pure Veg',
+                'address': '24, Gandhi Road, Adyar, Chennai',
+                'lat': Decimal('13.0067'),
+                'lng': Decimal('80.2558'),
+                'avg_rating': Decimal('4.3'),
+                'rating_count': 1850,
+                'delivery_time_min': 30,
+                'price_for_two': 350,
+                'is_pure_veg': True,
+                'is_approved': True,
+                'is_open': True,
+                'is_accepting_orders': True,
+                'prep_time_min': 20,
+                'delivery_radius_km': Decimal('7.0'),
+                'offer_text': 'Free Delivery on ₹249+',
+                'image_url': 'https://images.unsplash.com/photo-1610192244261-3f33de3f55e4?w=600&auto=format&fit=crop&q=80',
+                'banner_url': 'https://images.unsplash.com/photo-1610192244261-3f33de3f55e4?w=1200&auto=format&fit=crop&q=80',
             },
         ]
 
-        for r_info in restaurants_data:
-            items_info = r_info.pop('items')
-            rest, _ = Restaurant.objects.update_or_create(
-                name=r_info['name'],
-                defaults=r_info
+        restaurants = []
+        for rdata in restaurants_data:
+            r, _ = Restaurant.objects.update_or_create(
+                name=rdata['name'],
+                defaults=rdata
             )
-            # Create or update menu items
-            for item in items_info:
-                MenuItem.objects.update_or_create(
-                    restaurant=rest,
-                    name=item['name'],
-                    defaults=item
-                )
+            restaurants.append(r)
 
-        # 4. Sample reviews for restaurants
-        murugan = Restaurant.objects.filter(name='Murugan Idli Shop').first()
-        if murugan:
-            order1 = Order.objects.filter(user=demo_cust, restaurant=murugan).first()
-            if not order1:
-                order1 = Order.objects.create(
+        anjappar = restaurants[0]
+
+        # 7. Seed Menu Categories, Items, Variants & Addons for Anjappar
+        cat_starters, _ = MenuCategory.objects.get_or_create(
+            restaurant=anjappar, name='Starters', defaults={'sort_order': 0}
+        )
+        cat_biryani, _ = MenuCategory.objects.get_or_create(
+            restaurant=anjappar, name='Biryani Specials', defaults={'sort_order': 1}
+        )
+        cat_curries, _ = MenuCategory.objects.get_or_create(
+            restaurant=anjappar, name='Chettinad Curries', defaults={'sort_order': 2}
+        )
+        cat_desserts, _ = MenuCategory.objects.get_or_create(
+            restaurant=anjappar, name='Desserts & Drinks', defaults={'sort_order': 3}
+        )
+
+        # Starters
+        chicken_65, _ = MenuItem.objects.update_or_create(
+            restaurant=anjappar, name='Anjappar Chicken 65',
+            defaults={
+                'menu_category': cat_starters,
+                'category': 'Starters',
+                'description': 'Crispy deep-fried chicken cubes tossed in curry leaves, green chillies, and crushed pepper.',
+                'price': Decimal('260.00'),
+                'is_veg': False,
+                'food_type': 'NON_VEG',
+                'spice_level': 2,
+                'is_bestseller': True,
+                'image_url': 'https://images.unsplash.com/photo-1610057099443-fde8c4d50f91?w=400&auto=format&fit=crop&q=80',
+            }
+        )
+
+        # Biryani with Variants and Addons
+        mutton_biryani, _ = MenuItem.objects.update_or_create(
+            restaurant=anjappar, name='Chettinad Mutton Biryani',
+            defaults={
+                'menu_category': cat_biryani,
+                'category': 'Biryani Specials',
+                'description': 'Aromatic seeraga samba rice cooked with tender farm-fresh goat meat and traditional stone-ground spices.',
+                'price': Decimal('380.00'),
+                'is_veg': False,
+                'food_type': 'NON_VEG',
+                'spice_level': 2,
+                'is_bestseller': True,
+                'image_url': 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=400&auto=format&fit=crop&q=80',
+            }
+        )
+
+        # Add Variants to Mutton Biryani
+        ItemVariant.objects.get_or_create(
+            menu_item=mutton_biryani, name='Regular (1 Person)',
+            defaults={'price': Decimal('380.00')}
+        )
+        ItemVariant.objects.get_or_create(
+            menu_item=mutton_biryani, name='Bucket (2-3 Persons)',
+            defaults={'price': Decimal('720.00')}
+        )
+
+        # Add Addon Groups to Mutton Biryani
+        addon_group1, _ = AddonGroup.objects.get_or_create(
+            menu_item=mutton_biryani, name='Choice of Accompaniment',
+            defaults={'min_select': 0, 'max_select': 2}
+        )
+        Addon.objects.get_or_create(group=addon_group1, name='Extra Onion Raita', defaults={'price': Decimal('30.00')})
+        Addon.objects.get_or_create(group=addon_group1, name='Special Salna Gravy', defaults={'price': Decimal('40.00')})
+        Addon.objects.get_or_create(group=addon_group1, name='Boiled Egg', defaults={'price': Decimal('20.00')})
+
+        # Curries
+        MenuItem.objects.update_or_create(
+            restaurant=anjappar, name='Chettinad Pepper Chicken',
+            defaults={
+                'menu_category': cat_curries,
+                'category': 'Chettinad Curries',
+                'description': 'Fiery black pepper roasted chicken gravy prepared in cold-pressed gingelly oil.',
+                'price': Decimal('310.00'),
+                'is_veg': False,
+                'food_type': 'NON_VEG',
+                'spice_level': 3,
+                'is_bestseller': True,
+                'image_url': 'https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?w=400&auto=format&fit=crop&q=80',
+            }
+        )
+
+        # Desserts
+        MenuItem.objects.update_or_create(
+            restaurant=anjappar, name='Elaneer Payasam',
+            defaults={
+                'menu_category': cat_desserts,
+                'category': 'Desserts & Drinks',
+                'description': 'Delicate tender coconut pulp simmered in reduced cardamom milk with toasted cashews.',
+                'price': Decimal('140.00'),
+                'is_veg': True,
+                'food_type': 'VEG',
+                'spice_level': 0,
+                'is_bestseller': False,
+                'image_url': 'https://images.unsplash.com/photo-1551024709-8f23befc6f87?w=400&auto=format&fit=crop&q=80',
+            }
+        )
+
+        # 8. Seed Curated Collections
+        col_biryani, _ = Collection.objects.get_or_create(
+            slug='biryani-feasts',
+            defaults={
+                'name': 'Biryani Feasts',
+                'description': 'Aromatic claypot, seeraga samba & dum biryanis',
+                'image': 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=600&auto=format&fit=crop&q=80',
+                'sort_order': 1,
+            }
+        )
+        col_biryani.restaurants.set([restaurants[0], restaurants[2]])
+
+        col_veg, _ = Collection.objects.get_or_create(
+            slug='pure-veg-specials',
+            defaults={
+                'name': 'Pure Veg Delights',
+                'description': 'Authentic traditional South Indian pure veg kitchens',
+                'image': 'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=600&auto=format&fit=crop&q=80',
+                'sort_order': 2,
+            }
+        )
+        col_veg.restaurants.set([restaurants[1], restaurants[3]])
+
+        col_top, _ = Collection.objects.get_or_create(
+            slug='top-rated-chennai',
+            defaults={
+                'name': 'Top Rated in Town',
+                'description': 'Celebrated 4.3+ star restaurants with fast delivery',
+                'image': 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=600&auto=format&fit=crop&q=80',
+                'sort_order': 3,
+            }
+        )
+        col_top.restaurants.set(restaurants)
+
+        # 9. Seed Coupons
+        Coupon.objects.get_or_create(
+            code='WELCOME50',
+            defaults={
+                'description': '50% OFF up to ₹100 on your first food order',
+                'discount_type': 'PERCENT',
+                'value': Decimal('50.00'),
+                'min_order': Decimal('149.00'),
+                'max_discount': Decimal('100.00'),
+                'first_order_only': True,
+                'is_active': True,
+            }
+        )
+        Coupon.objects.get_or_create(
+            code='FLAT75',
+            defaults={
+                'description': 'Flat ₹75 OFF on orders above ₹399',
+                'discount_type': 'FLAT',
+                'value': Decimal('75.00'),
+                'min_order': Decimal('399.00'),
+                'first_order_only': False,
+                'is_active': True,
+            }
+        )
+        # Restaurant specific coupon for Anjappar
+        Coupon.objects.get_or_create(
+            code='ANJAPPAR20',
+            defaults={
+                'restaurant': anjappar,
+                'description': 'Exclusive 20% OFF at Anjappar Chettinad',
+                'discount_type': 'PERCENT',
+                'value': Decimal('20.00'),
+                'min_order': Decimal('300.00'),
+                'max_discount': Decimal('80.00'),
+                'first_order_only': False,
+                'is_active': True,
+            }
+        )
+
+        # 10. Seed Analytics Data: 60 past delivered orders across 30 days for Anjappar
+        now = timezone.now()
+        existing_past = Order.objects.filter(restaurant=anjappar, status='DELIVERED').count()
+        if existing_past < 50:
+            for i in range(60):
+                days_ago = random.randint(0, 29)
+                hours_ago = random.randint(11, 22)
+                order_time = now - timedelta(days=days_ago, hours=(24 - hours_ago), minutes=random.randint(5, 55))
+
+                sub = Decimal(str(random.choice([380, 520, 640, 760, 920, 1100])))
+                tax = round(sub * Decimal('0.05'), 2)
+                dfee = Decimal('25.00')
+                disc = Decimal('50.00') if random.random() > 0.6 else Decimal('0.00')
+                tot = sub + tax + dfee - disc
+                comm = round((sub - disc) * Decimal('0.15'), 2)
+                earn = (sub - disc) - comm
+
+                past_order = Order.objects.create(
                     user=demo_cust,
-                    restaurant=murugan,
-                    address='Flat 302, Green Meadows, T. Nagar, Chennai',
+                    restaurant=anjappar,
+                    address='Flat 302, Green Meadows, 4th Main Road, T. Nagar, Chennai',
                     phone='9876543210',
                     dest_lat=Decimal('13.0410'),
                     dest_lng=Decimal('80.2330'),
-                    subtotal=Decimal('225.00'),
-                    delivery_fee=Decimal('25.00'),
-                    tax=Decimal('11.25'),
+                    subtotal=sub,
+                    delivery_fee=dfee,
+                    tax=tax,
                     platform_fee=Decimal('5.00'),
-                    discount=Decimal('50.00'),
-                    total=Decimal('216.25'),
+                    discount=disc,
+                    total=tot,
+                    restaurant_earning=earn,
+                    commission_amount=comm,
                     status='DELIVERED',
-                    delivery_partner=demo_rider,
-                    payment_method='UPI',
+                    payment_method=random.choice(['UPI', 'CARD', 'COD']),
                     payment_status='PAID',
+                    delivery_partner=demo_rider,
+                    delivered_at=order_time + timedelta(minutes=32),
                 )
-            if not hasattr(order1, 'review'):
-                Review.objects.create(
-                    order=order1,
-                    user=demo_cust,
-                    restaurant=murugan,
-                    restaurant_rating=5,
-                    rider_rating=5,
-                    comment='Best Ghee Podi Idlis in the whole of Chennai! Delivery was super fast within 20 mins.',
+                Order.objects.filter(pk=past_order.pk).update(created_at=order_time, updated_at=order_time)
+
+                OrderItem.objects.create(
+                    order=past_order,
+                    menu_item=mutton_biryani,
+                    quantity=random.choice([1, 2]),
+                    price=sub,
+                    unit_price=Decimal('380.00'),
                 )
+                OrderEvent.objects.create(order=past_order, status='DELIVERED')
+
+        # 11. Seed a sample review with owner reply
+        latest_deliv = Order.objects.filter(restaurant=anjappar, status='DELIVERED').first()
+        if latest_deliv and not hasattr(latest_deliv, 'review'):
+            Review.objects.create(
+                order=latest_deliv,
+                user=demo_cust,
+                restaurant=anjappar,
+                restaurant_rating=5,
+                rider_rating=5,
+                comment='Outstanding Mutton Biryani! Meltingly tender meat and prompt delivery.',
+                owner_reply='Thank you so much Karthik! We take immense pride in our authentic Chettinad flavors.',
+                replied_at=timezone.now(),
+            )
+
+        # 12. Seed sample Notifications
+        Notification.objects.get_or_create(
+            user=demo_cust,
+            title='Welcome to FoodZo! 🍛',
+            defaults={
+                'body': 'Enjoy ₹200 introductory FoodZo Cash in your wallet. Use code WELCOME50 on checkout!',
+                'is_read': False,
+            }
+        )
+
+        # 13. Seed sample Support Ticket
+        SupportTicket.objects.get_or_create(
+            user=demo_cust,
+            issue_type='ACCOUNT',
+            defaults={
+                'message': 'How do I share my referral link with friends?',
+                'status': 'RESOLVED',
+            }
+        )
 
         self.stdout.write(self.style.SUCCESS('FoodZo Swiggy-style database successfully seeded!'))

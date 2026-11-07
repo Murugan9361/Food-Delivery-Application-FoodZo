@@ -8,12 +8,22 @@ from food.views.customer_views import (
     AddressListCreateView, AddressDetailView,
     FavoriteToggleView, FavoriteListView,
     OrderCreateView, OrderListView, OrderDetailView, OrderCancelView,
-    OrderReorderView, OrderReviewView, CustomerLocationView, ProfileView
+    OrderReorderView, OrderReviewView, CustomerLocationView, ProfileView,
+    WalletView, NotificationListView, CollectionListView, SupportTicketView
 )
 from food.views.delivery_views import (
     DeliveryOnlineToggleView, AvailableOrdersView, AcceptOrderView,
     DeliveryMyOrdersView, DeliveryStatusView, DeliveryLocationView,
     DeliveryEarningsView
+)
+from food.views.owner_views import (
+    OwnerRestaurantView, OwnerRestaurantStatusView, OwnerToggleOpenView,
+    OwnerCategoryView, OwnerCategoryDetailView, OwnerCategoryReorderView,
+    OwnerItemView, OwnerItemDetailView, OwnerItemToggleView, OwnerBulkAvailabilityView,
+    OwnerOrderListView, OwnerOrderAcceptView, OwnerOrderRejectView,
+    OwnerOrderPreparingView, OwnerOrderReadyView, OwnerOrderExportView,
+    OwnerAnalyticsView, OwnerCouponView, OwnerCouponDetailView,
+    OwnerReviewView, OwnerReviewReplyView, OwnerSettlementView
 )
 
 urlpatterns = [
@@ -27,6 +37,7 @@ urlpatterns = [
     # Home / Discovery
     path('banners/', BannersView.as_view(), name='banners'),
     path('cuisines/', CuisinesView.as_view(), name='cuisines'),
+    path('collections/', CollectionListView.as_view(), name='collections'),
     path('search/suggest/', SearchSuggestView.as_view(), name='search-suggest'),
     path('restaurants/', RestaurantListView.as_view(), name='restaurants'),
     path('restaurants/<int:pk>/', RestaurantDetailView.as_view(), name='restaurant-detail'),
@@ -52,6 +63,15 @@ urlpatterns = [
     path('orders/<int:pk>/review/', OrderReviewView.as_view(), name='order-review'),
     path('orders/<int:pk>/customer-location/', CustomerLocationView.as_view(), name='customer-location'),
 
+    # Wallet
+    path('wallet/', WalletView.as_view(), name='wallet'),
+
+    # Notifications
+    path('notifications/', NotificationListView.as_view(), name='notifications'),
+
+    # Support
+    path('support/tickets/', SupportTicketView.as_view(), name='support-tickets'),
+
     # Delivery Partner
     path('delivery/online/', DeliveryOnlineToggleView.as_view(), name='delivery-online'),
     path('delivery/available/', AvailableOrdersView.as_view(), name='delivery-available'),
@@ -60,4 +80,28 @@ urlpatterns = [
     path('delivery/orders/<int:pk>/status/', DeliveryStatusView.as_view(), name='delivery-status'),
     path('delivery/orders/<int:pk>/location/', DeliveryLocationView.as_view(), name='delivery-location'),
     path('delivery/earnings/', DeliveryEarningsView.as_view(), name='delivery-earnings'),
+
+    # Restaurant Owner APIs (/api/owner/...)
+    path('owner/restaurant/', OwnerRestaurantView.as_view(), name='owner-restaurant'),
+    path('owner/restaurant/status/', OwnerRestaurantStatusView.as_view(), name='owner-restaurant-status'),
+    path('owner/restaurant/toggle-open/', OwnerToggleOpenView.as_view(), name='owner-toggle-open'),
+    path('owner/categories/', OwnerCategoryView.as_view(), name='owner-categories'),
+    path('owner/categories/<int:pk>/', OwnerCategoryDetailView.as_view(), name='owner-category-detail'),
+    path('owner/categories/reorder/', OwnerCategoryReorderView.as_view(), name='owner-categories-reorder'),
+    path('owner/items/', OwnerItemView.as_view(), name='owner-items'),
+    path('owner/items/<int:pk>/', OwnerItemDetailView.as_view(), name='owner-item-detail'),
+    path('owner/items/<int:pk>/toggle/', OwnerItemToggleView.as_view(), name='owner-item-toggle'),
+    path('owner/items/bulk-availability/', OwnerBulkAvailabilityView.as_view(), name='owner-bulk-availability'),
+    path('owner/orders/', OwnerOrderListView.as_view(), name='owner-orders'),
+    path('owner/orders/<int:pk>/accept/', OwnerOrderAcceptView.as_view(), name='owner-order-accept'),
+    path('owner/orders/<int:pk>/reject/', OwnerOrderRejectView.as_view(), name='owner-order-reject'),
+    path('owner/orders/<int:pk>/preparing/', OwnerOrderPreparingView.as_view(), name='owner-order-preparing'),
+    path('owner/orders/<int:pk>/ready/', OwnerOrderReadyView.as_view(), name='owner-order-ready'),
+    path('owner/orders/export/', OwnerOrderExportView.as_view(), name='owner-orders-export'),
+    path('owner/analytics/', OwnerAnalyticsView.as_view(), name='owner-analytics'),
+    path('owner/coupons/', OwnerCouponView.as_view(), name='owner-coupons'),
+    path('owner/coupons/<int:pk>/', OwnerCouponDetailView.as_view(), name='owner-coupon-detail'),
+    path('owner/reviews/', OwnerReviewView.as_view(), name='owner-reviews'),
+    path('owner/reviews/<int:pk>/reply/', OwnerReviewReplyView.as_view(), name='owner-review-reply'),
+    path('owner/settlements/', OwnerSettlementView.as_view(), name='owner-settlements'),
 ]
