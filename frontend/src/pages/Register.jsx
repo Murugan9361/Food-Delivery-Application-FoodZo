@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { User, Mail, Phone, Lock, Bike, ShoppingBag } from 'lucide-react';
+import { User, Mail, Phone, Lock, Bike, ShoppingBag, Store, MapPin } from 'lucide-react';
 import api from '../api';
 import { useAuth } from '../context/AuthContext';
 import { APP_NAME } from '../config';
@@ -15,6 +15,11 @@ export default function Register() {
     role: 'CUSTOMER',
     phone: '',
     full_name: '',
+    restaurant_name: '',
+    restaurant_cuisine: '',
+    restaurant_address: '',
+    lat: 13.0827,
+    lng: 80.2707,
   });
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -29,6 +34,8 @@ export default function Register() {
       toast.success(`Welcome to ${APP_NAME}, ${user.username}!`);
       if (user.role === 'DELIVERY') {
         navigate('/delivery');
+      } else if (user.role === 'RESTAURANT_OWNER') {
+        navigate('/owner');
       } else {
         navigate('/');
       }
@@ -48,7 +55,7 @@ export default function Register() {
   };
 
   return (
-    <div style={{ maxWidth: 460, margin: '2rem auto', padding: '0 1rem' }}>
+    <div style={{ maxWidth: 520, margin: '2rem auto', padding: '0 1rem' }}>
       <div
         style={{
           background: 'var(--surface)',
@@ -63,55 +70,45 @@ export default function Register() {
             Create an Account
           </h1>
           <p style={{ color: 'var(--muted)', fontSize: '0.9rem' }}>
-            Join {APP_NAME} to order or deliver delicious food
+            Join {APP_NAME} to order, deliver, or partner as a restaurant
           </p>
         </div>
 
-        {/* Role Selector Tabs */}
-        <div style={{ display: 'flex', gap: 10, marginBottom: '1.5rem' }}>
-          <button
-            type="button"
-            onClick={() => setForm({ ...form, role: 'CUSTOMER' })}
-            style={{
-              flex: 1,
-              padding: '10px',
-              borderRadius: 'var(--radius-md)',
-              border: form.role === 'CUSTOMER' ? '2px solid var(--primary)' : '1px solid var(--border)',
-              background: form.role === 'CUSTOMER' ? 'var(--primary-light)' : 'var(--surface)',
-              color: form.role === 'CUSTOMER' ? 'var(--primary-dark)' : 'var(--ink)',
-              fontWeight: 700,
-              fontSize: '0.88rem',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 6,
-              cursor: 'pointer',
-            }}
-          >
-            <ShoppingBag size={18} /> Customer
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setForm({ ...form, role: 'DELIVERY' })}
-            style={{
-              flex: 1,
-              padding: '10px',
-              borderRadius: 'var(--radius-md)',
-              border: form.role === 'DELIVERY' ? '2px solid var(--primary)' : '1px solid var(--border)',
-              background: form.role === 'DELIVERY' ? 'var(--primary-light)' : 'var(--surface)',
-              color: form.role === 'DELIVERY' ? 'var(--primary-dark)' : 'var(--ink)',
-              fontWeight: 700,
-              fontSize: '0.88rem',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 6,
-              cursor: 'pointer',
-            }}
-          >
-            <Bike size={18} /> Delivery Partner
-          </button>
+        {/* Role Selector Tabs (3 options) */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: '1.5rem' }}>
+          {[
+            { id: 'CUSTOMER', label: 'Customer', icon: ShoppingBag },
+            { id: 'DELIVERY', label: 'Rider Partner', icon: Bike },
+            { id: 'RESTAURANT_OWNER', label: 'Restaurant', icon: Store },
+          ].map((r) => {
+            const Icon = r.icon;
+            const isSelected = form.role === r.id;
+            return (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => setForm({ ...form, role: r.id })}
+                style={{
+                  padding: '9px 4px',
+                  borderRadius: 'var(--radius-md)',
+                  border: isSelected ? '2px solid var(--primary)' : '1px solid var(--border)',
+                  background: isSelected ? 'var(--primary-light)' : 'var(--surface)',
+                  color: isSelected ? 'var(--primary-dark)' : 'var(--ink)',
+                  fontWeight: 700,
+                  fontSize: '0.8rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 4,
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <Icon size={18} />
+                <span>{r.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         <form onSubmit={handleSubmit}>
@@ -149,14 +146,14 @@ export default function Register() {
               type="email"
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
-              placeholder="karthik@example.com"
+              placeholder="e.g. karthik@example.com"
               required
             />
           </div>
 
           <div style={{ marginBottom: '1rem' }}>
             <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: 4 }}>
-              Phone Number
+              Contact Phone
             </label>
             <input
               type="tel"
@@ -167,6 +164,54 @@ export default function Register() {
             />
           </div>
 
+          {/* Restaurant Details if Restaurant Partner */}
+          {form.role === 'RESTAURANT_OWNER' && (
+            <div style={{ padding: '1rem', backgroundColor: 'var(--bg)', borderRadius: 'var(--radius-md)', marginBottom: '1rem', border: '1px solid var(--border)' }}>
+              <div style={{ fontWeight: 700, fontSize: '0.9rem', marginBottom: '0.75rem', color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Store size={16} /> Restaurant Partner Details
+              </div>
+
+              <div style={{ marginBottom: '0.75rem' }}>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                  Restaurant Name *
+                </label>
+                <input
+                  type="text"
+                  value={form.restaurant_name}
+                  onChange={(e) => setForm({ ...form, restaurant_name: e.target.value })}
+                  placeholder="e.g. Saffron Kitchen"
+                  required
+                />
+              </div>
+
+              <div style={{ marginBottom: '0.75rem' }}>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                  Cuisines Offered *
+                </label>
+                <input
+                  type="text"
+                  value={form.restaurant_cuisine}
+                  onChange={(e) => setForm({ ...form, restaurant_cuisine: e.target.value })}
+                  placeholder="e.g. South Indian, Biryani, Chinese"
+                  required
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>
+                  Store Location / Address *
+                </label>
+                <input
+                  type="text"
+                  value={form.restaurant_address}
+                  onChange={(e) => setForm({ ...form, restaurant_address: e.target.value })}
+                  placeholder="e.g. 14, 2nd Avenue, Anna Nagar, Chennai"
+                  required
+                />
+              </div>
+            </div>
+          )}
+
           <div style={{ marginBottom: '1.5rem' }}>
             <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: 4 }}>
               Password
@@ -175,20 +220,25 @@ export default function Register() {
               type="password"
               value={form.password}
               onChange={(e) => setForm({ ...form, password: e.target.value })}
-              placeholder="Min 6 characters"
-              minLength={6}
+              placeholder="At least 6 characters"
               required
+              minLength={6}
             />
           </div>
 
-          <Button variant="primary" size="lg" fullWidth type="submit" loading={loading} style={{ fontWeight: 700 }}>
-            Create Account →
+          <Button
+            type="submit"
+            variant="primary"
+            loading={loading}
+            style={{ width: '100%', justifyContent: 'center' }}
+          >
+            Create {form.role === 'RESTAURANT_OWNER' ? 'Partner Account' : 'Account'}
           </Button>
         </form>
 
-        <div style={{ textAlign: 'center', marginTop: '1.25rem', fontSize: '0.88rem', color: 'var(--muted)' }}>
+        <div style={{ textAlign: 'center', marginTop: '1.5rem', fontSize: '0.9rem', color: 'var(--muted)' }}>
           Already have an account?{' '}
-          <Link to="/login" style={{ color: 'var(--primary)', fontWeight: 700 }}>
+          <Link to="/login" style={{ color: 'var(--primary)', fontWeight: 600 }}>
             Sign In
           </Link>
         </div>

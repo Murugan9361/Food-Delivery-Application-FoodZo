@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Utensils, Coffee, Flame, Pizza, Soup, Salad, IceCream, Apple,
-  SlidersHorizontal, ChevronRight, ChevronLeft, RotateCcw, ArrowRight
+  ChevronRight, ChevronLeft, MapPin, List, Map as MapIcon,
+  Sparkles, CheckCircle2
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../api';
@@ -10,7 +11,10 @@ import RestaurantCard from '../components/RestaurantCard';
 import Chip from '../components/ui/Chip';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
+import CustomMap from '../components/map/CustomMap';
+import { RestaurantPin, CustomerPin } from '../components/map/CustomMarkers';
 import { useAuth } from '../context/AuthContext';
+import { useUserLocation } from '../hooks/useUserLocation';
 
 const CUISINE_ICONS = {
   All: Utensils,
@@ -25,16 +29,23 @@ const CUISINE_ICONS = {
 
 export default function Home() {
   const { user } = useAuth();
+  const { location: userCoords } = useUserLocation();
+
   const [banners, setBanners] = useState([]);
   const [activeBanner, setActiveBanner] = useState(0);
   const [cuisines, setCuisines] = useState([]);
   const [selectedCuisine, setSelectedCuisine] = useState('All');
+  const [collections, setCollections] = useState([]);
   const [restaurants, setRestaurants] = useState([]);
   const [recentOrders, setRecentOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
+
+  // View Mode: 'list' | 'map'
+  const [viewMode, setViewMode] = useState('list');
+  const [selectedMapRestaurant, setSelectedMapRestaurant] = useState(null);
 
   // Filters & Sorting
   const [vegOnly, setVegOnly] = useState(false);
@@ -45,10 +56,11 @@ export default function Home() {
 
   const bannerIntervalRef = useRef(null);
 
-  // Fetch Banners and Cuisines once
+  // Fetch Banners, Cuisines, Collections once
   useEffect(() => {
     api.get('banners/').then(r => setBanners(r.data)).catch(() => {});
     api.get('cuisines/').then(r => setCuisines(r.data)).catch(() => {});
+    api.get('collections/').then(r => setCollections(r.data)).catch(() => {});
 
     if (user && user.role === 'CUSTOMER') {
       api.get('orders/?page=1').then(r => {
@@ -70,7 +82,7 @@ export default function Home() {
     return () => clearInterval(bannerIntervalRef.current);
   }, [banners.length, startBannerTimer]);
 
-  // Fetch Restaurants when filters change
+  // Fetch Restaurants when filters or user coordinates change
   const fetchRestaurants = useCallback(async (pageNum = 1, append = false) => {
     if (!append) setLoading(true);
     else setLoadingMore(true);
@@ -84,6 +96,12 @@ export default function Home() {
       if (offersOnly) params.set('offers', '1');
       if (sortBy) params.set('sort', sortBy);
 
+      // Pass user coordinates if available
+      if (userCoords?.lat && userCoords?.lng && !userCoords.isDefault) {
+        params.set('lat', userCoords.lat);
+        params.set('lng', userCoords.lng);
+      }
+
       const res = await api.get(`restaurants/?${params.toString()}`);
       const newItems = res.data.results || [];
 
@@ -96,6 +114,7 @@ export default function Home() {
         setRestaurants(prev => [...prev, ...filtered]);
       } else {
         setRestaurants(filtered);
+        if (filtered.length > 0) setSelectedMapRestaurant(filtered[0]);
       }
 
       setHasMore(Boolean(res.data.next));
@@ -105,7 +124,7 @@ export default function Home() {
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [selectedCuisine, vegOnly, rating4Plus, fastDelivery, offersOnly, sortBy]);
+  }, [selectedCuisine, vegOnly, rating4Plus, fastDelivery, offersOnly, sortBy, userCoords]);
 
   useEffect(() => {
     setPage(1);
@@ -117,6 +136,32 @@ export default function Home() {
     setPage(nextPage);
     fetchRestaurants(nextPage, true);
   };
+
+  // Map markers preparation
+  const mapCenter = userCoords?.lat && userCoords?.lng
+    ? { lat: Number(userCoords.lat), lng: Number(userCoords.lng) }
+    : { lat: 13.0418, lng: 80.2341 };
+
+  const mapMarkers = [
+    {
+      id: 'user-pin',
+      lat: mapCenter.lat,
+      lng: mapCenter.lng,
+      component: <CustomerPin />,
+    },
+    ...restaurants.map(r => ({
+      id: `rest-${r.id}`,
+      lat: Number(r.lat),
+      lng: Number(r.lng),
+      component: (
+        <RestaurantPin
+          restaurant={r}
+          isSelected={selectedMapRestaurant?.id === r.id}
+          onClick={() => setSelectedMapRestaurant(r)}
+        />
+      ),
+    })),
+  ];
 
   return (
     <div style={{ paddingBottom: '3rem' }}>
@@ -160,42 +205,21 @@ export default function Home() {
                     <div style={{ maxWidth: 440, zIndex: 2 }}>
                       <span
                         style={{
-                          display: 'inline-block',
-                          padding: '3px 10px',
-                          borderRadius: 999,
-                          background: 'rgba(255,255,255,0.25)',
-                          backdropFilter: 'blur(4px)',
-                          fontSize: '0.75rem',
+                          fontSize: '0.8rem',
                           fontWeight: 700,
-                          marginBottom: '0.75rem',
-                          letterSpacing: '0.5px',
+                          textTransform: 'uppercase',
+                          letterSpacing: 1,
+                          opacity: 0.9,
                         }}
                       >
-                        SPECIAL OFFER
+                        Featured Offer
                       </span>
-                      <h2 style={{ fontSize: '1.8rem', fontWeight: 800, color: '#FFFFFF', lineHeight: 1.2, marginBottom: '0.5rem' }}>
+                      <h2 style={{ fontSize: '1.85rem', fontWeight: 800, margin: '6px 0 10px', lineHeight: 1.2 }}>
                         {banner.title}
                       </h2>
-                      <p style={{ opacity: 0.9, fontSize: '0.95rem', marginBottom: '1.25rem' }}>
+                      <p style={{ fontSize: '0.92rem', opacity: 0.95, margin: 0 }}>
                         {banner.subtitle}
                       </p>
-                      <Link
-                        to="/offers"
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          padding: '8px 18px',
-                          borderRadius: 'var(--radius-pill)',
-                          background: '#FFFFFF',
-                          color: 'var(--ink)',
-                          fontWeight: 700,
-                          fontSize: '0.88rem',
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-                        }}
-                      >
-                        Claim Offer <ArrowRight size={14} />
-                      </Link>
                     </div>
 
                     <div style={{ width: 240, height: 180, display: 'none' }} className="carousel-img-wrap">
@@ -233,7 +257,7 @@ export default function Home() {
         </section>
       )}
 
-      {/* 2. Order Again (for logged-in customers with past orders) */}
+      {/* 2. Order Again (past orders) */}
       {recentOrders.length > 0 && (
         <section style={{ marginBottom: '2.5rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
@@ -309,7 +333,75 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 4. Quick Filters & Sort Bar */}
+      {/* 4. Curated Collections Shelf */}
+      {collections.length > 0 && (
+        <section style={{ marginBottom: '2.5rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+            <div>
+              <h3 style={{ fontSize: '1.25rem', margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Sparkles size={20} color="var(--primary)" /> Curated Collections
+              </h3>
+              <p style={{ color: 'var(--muted)', fontSize: '0.82rem', margin: '4px 0 0' }}>
+                Handcrafted collections to satisfy every craving
+              </p>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              gap: '1rem',
+              overflowX: 'auto',
+              paddingBottom: '0.5rem',
+              scrollbarWidth: 'none',
+            }}
+          >
+            {collections.map(col => (
+              <div
+                key={col.id}
+                onClick={() => {
+                  setSelectedCuisine(col.name.includes('Biryani') ? 'Biryani' : 'All');
+                  if (col.name.includes('Veg')) setVegOnly(true);
+                }}
+                style={{
+                  width: 240,
+                  flexShrink: 0,
+                  borderRadius: 'var(--radius-lg)',
+                  overflow: 'hidden',
+                  position: 'relative',
+                  height: 140,
+                  boxShadow: 'var(--shadow-md)',
+                  cursor: 'pointer',
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <img
+                  src={col.image || 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=600'}
+                  alt={col.name}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    background: 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.2) 70%)',
+                    padding: '1rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'flex-end',
+                    color: '#fff',
+                  }}
+                >
+                  <div style={{ fontWeight: 800, fontSize: '1rem' }}>{col.name}</div>
+                  <div style={{ fontSize: '0.75rem', opacity: 0.9, marginTop: 2 }}>{col.description}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 5. Quick Filters & View Switcher Bar */}
       <section style={{ marginBottom: '1.75rem' }}>
         <div
           style={{
@@ -343,9 +435,61 @@ export default function Home() {
             />
           </div>
 
-          {/* Sort Dropdown */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '0.85rem', color: 'var(--muted)', fontWeight: 600 }}>Sort by:</span>
+          {/* View Toggle & Sort */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {/* List vs Map Switcher */}
+            <div
+              style={{
+                display: 'flex',
+                backgroundColor: 'var(--surface)',
+                borderRadius: 'var(--radius-pill)',
+                border: '1px solid var(--border)',
+                padding: '2px',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '5px 12px',
+                  borderRadius: 'var(--radius-pill)',
+                  border: 'none',
+                  backgroundColor: viewMode === 'list' ? 'var(--primary)' : 'transparent',
+                  color: viewMode === 'list' ? '#fff' : 'var(--muted)',
+                  fontWeight: 700,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <List size={14} /> List
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('map')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '5px 12px',
+                  borderRadius: 'var(--radius-pill)',
+                  border: 'none',
+                  backgroundColor: viewMode === 'map' ? 'var(--primary)' : 'transparent',
+                  color: viewMode === 'map' ? '#fff' : 'var(--muted)',
+                  fontWeight: 700,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <MapIcon size={14} /> Map
+              </button>
+            </div>
+
+            {/* Sort Dropdown */}
             <select
               value={sortBy}
               onChange={e => setSortBy(e.target.value)}
@@ -361,6 +505,7 @@ export default function Home() {
               <option value="relevance">Relevance</option>
               <option value="rating">Rating: High to Low</option>
               <option value="delivery_time">Fast Delivery</option>
+              <option value="distance">Nearest to Me</option>
               <option value="cost_low">Cost: Low to High</option>
               <option value="cost_high">Cost: High to Low</option>
             </select>
@@ -368,74 +513,125 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 5. Restaurant Grid Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-        <h3 style={{ fontSize: '1.35rem' }}>
-          {selectedCuisine !== 'All' ? `${selectedCuisine} Restaurants` : 'Restaurants to explore'}
-        </h3>
-        <span style={{ fontSize: '0.85rem', color: 'var(--muted)' }}>
-          {restaurants.length} places near you
-        </span>
-      </div>
-
-      {/* Skeletons while initial loading */}
-      {loading ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem' }}>
-          {[1, 2, 3, 4, 5, 6].map(i => (
-            <div key={i} style={{ borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', overflow: 'hidden' }}>
-              <Skeleton height={170} borderRadius="0" />
-              <div style={{ padding: '1rem' }}>
-                <Skeleton height={20} width="70%" style={{ marginBottom: 8 }} />
-                <Skeleton height={14} width="40%" style={{ marginBottom: 12 }} />
-                <Skeleton height={12} width="90%" />
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : restaurants.length === 0 ? (
-        <EmptyState
-          title="No restaurants match your filters"
-          subtitle="Try resetting pure veg, rating, or cuisine filters to see more delicious options."
-          actionLabel="Reset all filters"
-          onAction={() => {
-            setSelectedCuisine('All');
-            setVegOnly(false);
-            setRating4Plus(false);
-            setFastDelivery(false);
-            setOffersOnly(false);
-            setSortBy('relevance');
-          }}
-        />
-      ) : (
-        <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem' }}>
-            {restaurants.map(r => (
-              <RestaurantCard key={r.id} restaurant={r} />
-            ))}
+      {/* 6. Map View or List View */}
+      {viewMode === 'map' ? (
+        <section style={{ display: 'flex', flexDirection: 'column', gap: '1rem', position: 'relative' }}>
+          <div style={{ height: 460, borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
+            <CustomMap
+              center={
+                selectedMapRestaurant
+                  ? { lat: Number(selectedMapRestaurant.lat), lng: Number(selectedMapRestaurant.lng) }
+                  : mapCenter
+              }
+              zoom={13}
+              markers={mapMarkers}
+              height="100%"
+            />
           </div>
 
-          {/* Load More Button */}
-          {hasMore && (
-            <div style={{ textAlign: 'center', marginTop: '2.5rem' }}>
-              <button
-                type="button"
-                onClick={loadMore}
-                disabled={loadingMore}
-                style={{
-                  padding: '10px 28px',
-                  borderRadius: 'var(--radius-pill)',
-                  border: '1.5px solid var(--primary)',
-                  background: 'var(--surface)',
-                  color: 'var(--primary)',
-                  fontWeight: 700,
-                  fontSize: '0.95rem',
-                  cursor: loadingMore ? 'not-allowed' : 'pointer',
-                  boxShadow: 'var(--shadow-sm)',
-                }}
-              >
-                {loadingMore ? 'Loading more places...' : 'Show more restaurants ↓'}
-              </button>
+          {/* Synchronized Bottom Horizontal Restaurant Cards Carousel */}
+          <div
+            style={{
+              display: 'flex',
+              gap: '1rem',
+              overflowX: 'auto',
+              padding: '0.5rem 0',
+              scrollSnapType: 'x mandatory',
+              scrollbarWidth: 'none',
+            }}
+          >
+            {restaurants.map(r => {
+              const isSelected = selectedMapRestaurant?.id === r.id;
+              return (
+                <div
+                  key={r.id}
+                  onClick={() => setSelectedMapRestaurant(r)}
+                  style={{
+                    width: 280,
+                    flexShrink: 0,
+                    scrollSnapAlign: 'start',
+                    transform: isSelected ? 'scale(1.02)' : 'scale(1)',
+                    transition: 'transform 0.2s ease',
+                  }}
+                >
+                  <RestaurantCard restaurant={r} />
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : (
+        <>
+          {/* List View Header */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+            <h3 style={{ fontSize: '1.35rem' }}>
+              {selectedCuisine !== 'All' ? `${selectedCuisine} Restaurants` : 'Restaurants to explore'}
+            </h3>
+            <span style={{ fontSize: '0.85rem', color: 'var(--muted)' }}>
+              {restaurants.length} places near you
+            </span>
+          </div>
+
+          {/* Skeletons while loading */}
+          {loading ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem' }}>
+              {[1, 2, 3, 4, 5, 6].map(i => (
+                <div key={i} style={{ borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', overflow: 'hidden' }}>
+                  <Skeleton height={170} borderRadius="0" />
+                  <div style={{ padding: '1rem' }}>
+                    <Skeleton height={20} width="70%" style={{ marginBottom: 8 }} />
+                    <Skeleton height={14} width="40%" style={{ marginBottom: 12 }} />
+                    <Skeleton height={12} width="90%" />
+                  </div>
+                </div>
+              ))}
             </div>
+          ) : restaurants.length === 0 ? (
+            <EmptyState
+              title="No restaurants match your filters"
+              subtitle="Try resetting pure veg, rating, or cuisine filters to see more delicious options."
+              actionLabel="Reset all filters"
+              onAction={() => {
+                setSelectedCuisine('All');
+                setVegOnly(false);
+                setRating4Plus(false);
+                setFastDelivery(false);
+                setOffersOnly(false);
+                setSortBy('relevance');
+              }}
+            />
+          ) : (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem' }}>
+                {restaurants.map(r => (
+                  <RestaurantCard key={r.id} restaurant={r} />
+                ))}
+              </div>
+
+              {/* Load More Button */}
+              {hasMore && (
+                <div style={{ textAlign: 'center', marginTop: '2.5rem' }}>
+                  <button
+                    type="button"
+                    onClick={loadMore}
+                    disabled={loadingMore}
+                    style={{
+                      padding: '10px 28px',
+                      borderRadius: 'var(--radius-pill)',
+                      border: '1.5px solid var(--primary)',
+                      background: 'var(--surface)',
+                      color: 'var(--primary)',
+                      fontWeight: 700,
+                      fontSize: '0.95rem',
+                      cursor: loadingMore ? 'not-allowed' : 'pointer',
+                      boxShadow: 'var(--shadow-sm)',
+                    }}
+                  >
+                    {loadingMore ? 'Loading more places...' : 'Show more restaurants ↓'}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </>
       )}

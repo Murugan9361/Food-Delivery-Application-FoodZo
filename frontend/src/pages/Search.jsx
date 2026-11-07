@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Search as SearchIcon, X, Clock, ArrowRight, Utensils, Store } from 'lucide-react';
+import { Search as SearchIcon, X, Clock, ArrowRight, Utensils, Store, Mic, MicOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../api';
 import Tabs from '../components/ui/Tabs';
@@ -22,8 +22,45 @@ export default function Search() {
   });
   const [activeTab, setActiveTab] = useState('all');
   const [loading, setLoading] = useState(false);
+  const [isListening, setIsListening] = useState(false);
   const debounceTimerRef = useRef(null);
   const { addToCart } = useCart();
+
+  const handleVoiceSearch = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      toast.error('Voice search is not supported by your browser.');
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'en-IN';
+    recognition.continuous = false;
+    recognition.interimResults = false;
+
+    recognition.onstart = () => {
+      setIsListening(true);
+      toast('Listening... Speak now 🎙️', { icon: '🎤', duration: 3000 });
+    };
+
+    recognition.onresult = (event) => {
+      const transcript = event.results[0][0].transcript;
+      setQuery(transcript);
+      saveRecentSearch(transcript);
+      setIsListening(false);
+    };
+
+    recognition.onerror = () => {
+      setIsListening(false);
+      toast.error('Voice search timed out or was cancelled');
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+    };
+
+    recognition.start();
+  };
 
   useEffect(() => {
     if (!query.trim() || query.length < 2) {
@@ -114,7 +151,7 @@ export default function Search() {
           }}
           autoFocus
         />
-        {query && (
+        {query ? (
           <button
             type="button"
             onClick={() => setQuery('')}
@@ -132,6 +169,27 @@ export default function Search() {
             }}
           >
             <X size={14} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={handleVoiceSearch}
+            style={{
+              background: isListening ? 'var(--primary)' : 'transparent',
+              border: 'none',
+              borderRadius: '50%',
+              width: 32,
+              height: 32,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              color: isListening ? '#fff' : 'var(--primary)',
+              transition: 'all 0.2s',
+            }}
+            title="Search by Voice"
+          >
+            {isListening ? <MicOff size={18} /> : <Mic size={18} />}
           </button>
         )}
       </div>

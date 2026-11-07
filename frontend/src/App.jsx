@@ -11,6 +11,8 @@ import Toast from './components/ui/Toast';
 import ProtectedRoute from './components/ProtectedRoute';
 import Modal from './components/ui/Modal';
 import AddressPicker from './components/AddressPicker';
+import LocationGate from './components/LocationGate';
+import { useUserLocation } from './hooks/useUserLocation';
 import Skeleton from './components/ui/Skeleton';
 import api from './api';
 
@@ -29,6 +31,8 @@ const Profile = lazy(() => import('./pages/Profile'));
 const Addresses = lazy(() => import('./pages/Addresses'));
 const Offers = lazy(() => import('./pages/Offers'));
 const DeliveryDashboard = lazy(() => import('./pages/DeliveryDashboard'));
+const Wallet = lazy(() => import('./pages/Wallet'));
+const OwnerPortal = lazy(() => import('./pages/owner/OwnerPortal'));
 
 function PageLoader() {
   return (
@@ -48,6 +52,8 @@ function PageLoader() {
 function MainLayout() {
   const [userLocationText, setUserLocationText] = useState('T. Nagar, Chennai');
   const [addressModalOpen, setAddressModalOpen] = useState(false);
+  const [locationGateOpen, setLocationGateOpen] = useState(false);
+  const { requestLocation, setManualLocation, permissionState, loading: gpsLoading, error: gpsError } = useUserLocation();
 
   useEffect(() => {
     // Check saved address
@@ -58,6 +64,15 @@ function MainLayout() {
       }
     }).catch(() => {});
   }, []);
+
+  const handleGpsDetect = async () => {
+    const coords = await requestLocation();
+    if (coords) {
+      setUserLocationText(`GPS (${coords.lat.toFixed(3)}, ${coords.lng.toFixed(3)})`);
+      setLocationGateOpen(false);
+      setAddressModalOpen(false);
+    }
+  };
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -99,10 +114,18 @@ function MainLayout() {
             <Route path="/addresses" element={
               <ProtectedRoute role="CUSTOMER"><Addresses /></ProtectedRoute>
             } />
+            <Route path="/wallet" element={
+              <ProtectedRoute role="CUSTOMER"><Wallet /></ProtectedRoute>
+            } />
 
             {/* Delivery Partner Protected Route */}
             <Route path="/delivery" element={
               <ProtectedRoute role="DELIVERY"><DeliveryDashboard /></ProtectedRoute>
+            } />
+
+            {/* Restaurant Owner Protected Route */}
+            <Route path="/owner/*" element={
+              <ProtectedRoute role="RESTAURANT_OWNER"><OwnerPortal /></ProtectedRoute>
             } />
 
             <Route path="*" element={<Navigate to="/" replace />} />
@@ -121,17 +144,56 @@ function MainLayout() {
         title="Set Delivery Location"
       >
         <div style={{ padding: '0.5rem 0' }}>
+          <div style={{ marginBottom: '1rem' }}>
+            <button
+              type="button"
+              onClick={() => setLocationGateOpen(true)}
+              style={{
+                width: '100%',
+                padding: '0.75rem',
+                borderRadius: 'var(--radius-md)',
+                border: '1.5px solid var(--primary)',
+                backgroundColor: 'rgba(255,107,53,0.06)',
+                color: 'var(--primary)',
+                fontWeight: 700,
+                fontSize: '0.9rem',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+              }}
+            >
+              🎯 Detect GPS Location Automatically
+            </button>
+          </div>
+
           <p style={{ color: 'var(--muted)', fontSize: '0.88rem', marginBottom: '1rem' }}>
-            Select your location on the map to see restaurants and delivery estimates near you.
+            Or select your location pin on the map:
           </p>
           <AddressPicker
             onSelect={(loc) => {
               setUserLocationText(loc.address.slice(0, 30) + '...');
+              setManualLocation({ lat: loc.lat, lng: loc.lng }, loc.address);
               setAddressModalOpen(false);
             }}
           />
         </div>
       </Modal>
+
+      {/* Geolocation Pre-Permission Gate */}
+      <LocationGate
+        isOpen={locationGateOpen}
+        onClose={() => setLocationGateOpen(false)}
+        onAllowLocation={handleGpsDetect}
+        onSelectManual={() => {
+          setLocationGateOpen(false);
+          setAddressModalOpen(true);
+        }}
+        permissionState={permissionState}
+        loading={gpsLoading}
+        error={gpsError}
+      />
     </div>
   );
 }

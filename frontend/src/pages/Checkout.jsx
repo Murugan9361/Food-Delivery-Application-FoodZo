@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   MapPin, Plus, CreditCard, Smartphone, Banknote, ShieldCheck,
-  CheckCircle2, AlertCircle, ArrowLeft
+  CheckCircle2, AlertCircle, ArrowLeft, Clock, Wallet as WalletIcon
 } from 'lucide-react';
 import api from '../api';
 import { useCart } from '../context/CartContext';
@@ -25,6 +25,11 @@ export default function Checkout() {
   const [selectedAddressId, setSelectedAddressId] = useState(null);
   const [phone, setPhone] = useState('9876543210');
   const [loading, setLoading] = useState(false);
+  const [walletBalance, setWalletBalance] = useState(0);
+
+  // Scheduling
+  const [deliveryTiming, setDeliveryTiming] = useState('NOW'); // 'NOW' | 'SCHEDULE'
+  const [scheduleTime, setScheduleTime] = useState('');
 
   // New Address Modal state
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -36,12 +41,16 @@ export default function Checkout() {
   // Payment method
   const [paymentMethod, setPaymentMethod] = useState('COD');
 
-  // Fetch user addresses
+  // Fetch user addresses & wallet
   const loadAddresses = useCallback(async () => {
     try {
-      const res = await api.get('addresses/');
-      setAddresses(res.data);
-      const def = res.data.find((a) => a.is_default) || res.data[0];
+      const [addrRes, wallRes] = await Promise.all([
+        api.get('addresses/'),
+        api.get('wallet/').catch(() => ({ data: { balance: 0 } })),
+      ]);
+      setAddresses(addrRes.data);
+      setWalletBalance(Number(wallRes.data.balance || 0));
+      const def = addrRes.data.find((a) => a.is_default) || addrRes.data[0];
       if (def) setSelectedAddressId(def.id);
     } catch {
       // ignore
@@ -91,6 +100,24 @@ export default function Checkout() {
       return;
     }
 
+    if (deliveryTiming === 'SCHEDULE') {
+      if (!scheduleTime) {
+        toast.error('Please pick a scheduled delivery time');
+        return;
+      }
+      const schedDate = new Date(scheduleTime);
+      const minDate = new Date(Date.now() + 40 * 60 * 1000);
+      if (schedDate < minDate) {
+        toast.error('Scheduled orders must be set at least 45 minutes in advance');
+        return;
+      }
+    }
+
+    if (paymentMethod === 'WALLET' && walletBalance < total) {
+      toast.error(`Insufficient wallet balance (₹${walletBalance.toFixed(2)}). Please choose another payment method or recharge.`);
+      return;
+    }
+
     setLoading(true);
     try {
       const payload = {
@@ -101,7 +128,13 @@ export default function Checkout() {
         tip,
         payment_method: paymentMethod,
         instructions,
-        items: cart.items.map((i) => ({ menu_item: i.id, quantity: i.qty })),
+        scheduled_for: deliveryTiming === 'SCHEDULE' ? new Date(scheduleTime).toISOString() : null,
+        items: cart.items.map((i) => ({
+          menu_item: i.id,
+          quantity: i.qty,
+          variant_name: i.variant_name || '',
+          addons: i.addons || [],
+        })),
       };
 
       const res = await api.post('orders/create/', payload);
@@ -231,6 +264,74 @@ export default function Checkout() {
             </div>
           </div>
 
+          {/* Delivery Slot Scheduling */}
+          <div
+            style={{
+              background: 'var(--surface)',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border)',
+              padding: '1.25rem',
+              boxShadow: 'var(--shadow-sm)',
+            }}
+          >
+            <h3 style={{ fontSize: '1.1rem', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Clock size={18} color="var(--primary)" /> Delivery Timing
+            </h3>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: deliveryTiming === 'SCHEDULE' ? 12 : 0 }}>
+              <div
+                onClick={() => setDeliveryTiming('NOW')}
+                style={{
+                  padding: '12px',
+                  borderRadius: 'var(--radius-sm)',
+                  border: deliveryTiming === 'NOW' ? '2px solid var(--primary)' : '1px solid var(--border)',
+                  background: deliveryTiming === 'NOW' ? 'var(--primary-light)' : 'var(--surface)',
+                  cursor: 'pointer',
+                  textAlign: 'center',
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Deliver Now</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>30-35 mins</div>
+              </div>
+
+              <div
+                onClick={() => setDeliveryTiming('SCHEDULE')}
+                style={{
+                  padding: '12px',
+                  borderRadius: 'var(--radius-sm)',
+                  border: deliveryTiming === 'SCHEDULE' ? '2px solid var(--primary)' : '1px solid var(--border)',
+                  background: deliveryTiming === 'SCHEDULE' ? 'var(--primary-light)' : 'var(--surface)',
+                  cursor: 'pointer',
+                  textAlign: 'center',
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Schedule Later</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Select time slot</div>
+              </div>
+            </div>
+
+            {deliveryTiming === 'SCHEDULE' && (
+              <div style={{ marginTop: 10 }}>
+                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--muted)', marginBottom: 4 }}>
+                  Choose delivery date & time (at least 45 min in advance):
+                </label>
+                <input
+                  type="datetime-local"
+                  value={scheduleTime}
+                  onChange={(e) => setScheduleTime(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '8px 12px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border)',
+                    backgroundColor: 'var(--bg)',
+                    color: 'var(--ink)',
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
           {/* 2. Payment Method Selector */}
           <div
             style={{
@@ -247,6 +348,13 @@ export default function Checkout() {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {[
+                {
+                  id: 'WALLET',
+                  label: `FoodZo Cash Wallet (Balance: ₹${walletBalance.toFixed(2)})`,
+                  desc: walletBalance >= total ? '1-click instant payment with FoodZo Cash' : 'Insufficient balance (Recharge in Wallet)',
+                  icon: WalletIcon,
+                  disabled: walletBalance < total,
+                },
                 { id: 'COD', label: 'Cash on Delivery (COD)', desc: 'Pay with cash or UPI upon delivery', icon: Banknote },
                 { id: 'UPI', label: 'Instant UPI (Test Mode)', desc: 'Google Pay / PhonePe / Paytm mock gateway', icon: Smartphone, testMode: true },
                 { id: 'CARD', label: 'Debit / Credit Card (Test Mode)', desc: 'Mock card transaction with 1-click test checkout', icon: CreditCard, testMode: true },
@@ -256,7 +364,9 @@ export default function Checkout() {
                 return (
                   <div
                     key={m.id}
-                    onClick={() => setPaymentMethod(m.id)}
+                    onClick={() => {
+                      if (!m.disabled) setPaymentMethod(m.id);
+                    }}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -265,7 +375,8 @@ export default function Checkout() {
                       borderRadius: 'var(--radius-sm)',
                       border: isSelected ? '2px solid var(--primary)' : '1px solid var(--border)',
                       background: isSelected ? 'var(--primary-light)' : 'var(--surface)',
-                      cursor: 'pointer',
+                      cursor: m.disabled ? 'not-allowed' : 'pointer',
+                      opacity: m.disabled ? 0.6 : 1,
                       transition: 'all 0.15s ease',
                     }}
                   >

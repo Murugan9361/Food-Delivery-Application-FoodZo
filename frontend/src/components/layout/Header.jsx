@@ -1,15 +1,17 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   MapPin, Search, ShoppingBag, Sun, Moon, User as UserIcon,
-  LogOut, Heart, Tag, ChevronDown
+  LogOut, Heart, Tag, ChevronDown, Bell, Wallet, Store, Check, CheckCheck
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useTheme } from '../../context/ThemeContext';
 import { APP_NAME } from '../../config';
 import IconButton from '../ui/IconButton';
+import Drawer from '../ui/Drawer';
+import api from '../../api';
 
 export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal }) {
   const { user, logout } = useAuth();
@@ -17,7 +19,35 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
+
   const [profileOpen, setProfileOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notifications, setNotifications] = useState([]);
+
+  // Fetch unread notifications
+  const fetchNotifications = async () => {
+    if (!user) return;
+    try {
+      const res = await api.get('notifications/');
+      setNotifications(res.data.notifications || []);
+      setUnreadCount(res.data.unread_count || 0);
+    } catch {}
+  };
+
+  useEffect(() => {
+    fetchNotifications();
+    const interval = setInterval(fetchNotifications, 20000);
+    return () => clearInterval(interval);
+  }, [user]);
+
+  const handleMarkAllRead = async () => {
+    try {
+      await api.patch('notifications/', {});
+      setUnreadCount(0);
+      setNotifications(notifications.map(n => ({ ...n, is_read: true })));
+    } catch {}
+  };
 
   const handleLogout = () => {
     logout();
@@ -60,14 +90,10 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
                 fill="#FFFFFF"
               />
               <path
-                d="M50 25C48 25 46.5 26.5 46.5 28.5V36.5C46.5 38.5 48 40 50 40C52 40 53.5 38.5 53.5 36.5V28.5C53.5 26.5 52 25 50 25Z"
+                d="M50 32C50 32 46 25 50 20C54 25 50 32 50 32Z"
                 fill="#FFFFFF"
               />
-              <path
-                d="M25 70H75C76.5 70 77.5 71.5 77 73C75 79 63 81 50 81C37 81 25 79 23 73C22.5 71.5 23.5 70 25 70Z"
-                fill="#FFFFFF"
-              />
-              <circle cx="50" cy="53" r="5" fill="#FF6B35" />
+              <circle cx="50" cy="38" r="4" fill="#FFFFFF" />
               <defs>
                 <linearGradient id="paint0_linear" x1="0" y1="0" x2="100" y2="100" gradientUnits="userSpaceOnUse">
                   <stop stopColor="#FF6B35" />
@@ -78,10 +104,10 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
             <span
               style={{
                 fontFamily: 'var(--font-heading)',
-                fontSize: '1.5rem',
-                fontWeight: 800,
-                color: 'var(--primary)',
+                fontSize: '1.45rem',
+                fontWeight: 900,
                 letterSpacing: '-0.5px',
+                color: 'var(--ink)',
               }}
             >
               {APP_NAME}
@@ -89,31 +115,38 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
           </Link>
 
           {/* Location Pill */}
-          {user?.role !== 'DELIVERY' && (
+          {user?.role !== 'DELIVERY' && user?.role !== 'RESTAURANT_OWNER' && (
             <button
               type="button"
               onClick={onOpenAddressModal}
               style={{
-                display: 'inline-flex',
+                display: 'flex',
                 alignItems: 'center',
                 gap: '6px',
-                padding: '6px 12px',
+                padding: '6px 14px',
                 borderRadius: 'var(--radius-pill)',
                 background: 'var(--bg)',
                 border: '1px solid var(--border)',
                 color: 'var(--ink)',
-                fontSize: '0.85rem',
-                fontWeight: 600,
                 cursor: 'pointer',
-                maxWidth: 220,
+                maxWidth: '260px',
+                transition: 'all 0.15s ease',
               }}
               title="Change Delivery Location"
             >
-              <MapPin size={16} color="var(--primary)" />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <MapPin size={15} color="var(--primary)" style={{ flexShrink: 0 }} />
+              <span
+                style={{
+                  fontSize: '0.85rem',
+                  fontWeight: 600,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
                 {userAddress}
               </span>
-              <ChevronDown size={14} color="var(--muted)" />
+              <ChevronDown size={14} color="var(--muted)" style={{ flexShrink: 0 }} />
             </button>
           )}
         </div>
@@ -121,7 +154,7 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
         {/* Right: Actions */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
           {/* Desktop Search */}
-          {user?.role !== 'DELIVERY' && (
+          {user?.role !== 'DELIVERY' && user?.role !== 'RESTAURANT_OWNER' && (
             <Link
               to="/search"
               style={{
@@ -143,7 +176,7 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
           )}
 
           {/* Offers Link */}
-          {user?.role !== 'DELIVERY' && (
+          {user?.role !== 'DELIVERY' && user?.role !== 'RESTAURANT_OWNER' && (
             <Link
               to="/offers"
               style={{
@@ -162,6 +195,52 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
             </Link>
           )}
 
+          {/* Notifications Bell */}
+          {user && (
+            <button
+              type="button"
+              onClick={() => {
+                setNotifOpen(true);
+                fetchNotifications();
+              }}
+              style={{
+                position: 'relative',
+                background: 'none',
+                border: 'none',
+                cursor: 'pointer',
+                padding: 8,
+                color: 'var(--ink)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+              aria-label="Notifications"
+            >
+              <Bell size={20} />
+              {unreadCount > 0 && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: 4,
+                    right: 4,
+                    backgroundColor: 'var(--danger)',
+                    color: '#fff',
+                    borderRadius: '50%',
+                    width: 16,
+                    height: 16,
+                    fontSize: '0.65rem',
+                    fontWeight: 800,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+          )}
+
           {/* Dark Mode Toggle */}
           <IconButton
             icon={theme === 'dark' ? Sun : Moon}
@@ -172,7 +251,7 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
           />
 
           {/* Cart Icon with Animated Badge */}
-          {user?.role !== 'DELIVERY' && (
+          {user?.role !== 'DELIVERY' && user?.role !== 'RESTAURANT_OWNER' && (
             <Link
               to="/cart"
               style={{
@@ -269,7 +348,7 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
                       position: 'absolute',
                       right: 0,
                       top: '115%',
-                      width: 200,
+                      width: 210,
                       background: 'var(--surface)',
                       borderRadius: 'var(--radius-md)',
                       boxShadow: 'var(--shadow-md)',
@@ -294,6 +373,21 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
                           }}
                         >
                           <UserIcon size={16} /> Profile
+                        </Link>
+                        <Link
+                          to="/wallet"
+                          onClick={() => setProfileOpen(false)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '10px',
+                            padding: '10px 12px',
+                            borderRadius: 'var(--radius-sm)',
+                            color: 'var(--ink)',
+                            fontSize: '0.88rem',
+                          }}
+                        >
+                          <Wallet size={16} color="var(--primary)" /> FoodZo Wallet
                         </Link>
                         <Link
                           to="/orders"
@@ -328,6 +422,26 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
                       </>
                     )}
 
+                    {user.role === 'RESTAURANT_OWNER' && (
+                      <Link
+                        to="/owner"
+                        onClick={() => setProfileOpen(false)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '10px',
+                          padding: '10px 12px',
+                          borderRadius: 'var(--radius-sm)',
+                          color: 'var(--primary)',
+                          fontWeight: 700,
+                          fontSize: '0.88rem',
+                          backgroundColor: 'rgba(255,107,53,0.08)',
+                        }}
+                      >
+                        <Store size={16} /> Partner Portal
+                      </Link>
+                    )}
+
                     {user.role === 'DELIVERY' && (
                       <Link
                         to="/delivery"
@@ -342,7 +456,7 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
                           fontSize: '0.88rem',
                         }}
                       >
-                        Dashboard
+                        Delivery Dashboard
                       </Link>
                     )}
 
@@ -361,25 +475,27 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
                         fontSize: '0.88rem',
                         fontWeight: 600,
                         cursor: 'pointer',
+                        border: 'none',
+                        background: 'transparent',
+                        textAlign: 'left',
                       }}
                     >
-                      <LogOut size={16} /> Logout
+                      <LogOut size={16} /> Sign out
                     </button>
                   </motion.div>
                 )}
               </AnimatePresence>
             </div>
           ) : (
-            <div style={{ display: 'flex', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Link
                 to="/login"
                 style={{
-                  padding: '6px 14px',
+                  padding: '8px 16px',
                   borderRadius: 'var(--radius-pill)',
-                  fontSize: '0.88rem',
+                  fontSize: '0.9rem',
                   fontWeight: 600,
                   color: 'var(--ink)',
-                  border: '1px solid var(--border)',
                 }}
               >
                 Sign In
@@ -387,12 +503,13 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
               <Link
                 to="/register"
                 style={{
-                  padding: '6px 16px',
+                  padding: '8px 18px',
                   borderRadius: 'var(--radius-pill)',
-                  fontSize: '0.88rem',
-                  fontWeight: 600,
                   background: 'var(--primary)',
                   color: '#FFFFFF',
+                  fontSize: '0.9rem',
+                  fontWeight: 700,
+                  boxShadow: 'var(--shadow-sm)',
                 }}
               >
                 Sign Up
@@ -401,7 +518,75 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
           )}
         </div>
       </div>
+
+      {/* Notifications Drawer */}
+      <Drawer
+        isOpen={notifOpen}
+        onClose={() => setNotifOpen(false)}
+        title="Notifications"
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: '0.85rem', color: 'var(--muted)' }}>
+              {unreadCount} unread
+            </span>
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={handleMarkAllRead}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--primary)',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <CheckCheck size={14} /> Mark all read
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            {notifications.length === 0 ? (
+              <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--muted)', fontSize: '0.88rem' }}>
+                No notifications right now.
+              </div>
+            ) : (
+              notifications.map((n) => (
+                <div
+                  key={n.id}
+                  style={{
+                    padding: '0.85rem',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border)',
+                    backgroundColor: n.is_read ? 'var(--surface)' : 'rgba(255,107,53,0.06)',
+                  }}
+                >
+                  <div style={{ fontWeight: 700, fontSize: '0.9rem', marginBottom: 2 }}>{n.title}</div>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--muted)', lineHeight: 1.4 }}>{n.body}</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--muted)', marginTop: 6 }}>
+                    {new Date(n.created_at).toLocaleString()}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </Drawer>
+
+      <style>{`
+        @media (min-width: 768px) {
+          .desktop-search-pill { display: flex !important; }
+        }
+        @media (max-width: 640px) {
+          .hide-on-mobile { display: none !important; }
+        }
+      `}</style>
     </header>
   );
 }
-

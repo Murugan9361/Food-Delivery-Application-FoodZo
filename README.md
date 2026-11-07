@@ -1,37 +1,39 @@
 # 🍛 FoodZo – Premium Swiggy-Style Food Delivery Platform
 
-FoodZo is a full-stack, modular, high-performance food delivery web application built with **Django REST Framework** + **React 18 (Vite)**, inspired by modern food delivery platforms like Swiggy and Zomato.
+FoodZo is an enterprise-grade, modular, high-performance food delivery web application built with **Django REST Framework** + **React 18 (Vite)**, inspired by modern platforms like Swiggy and Zomato.
 
 ---
 
-## 🌟 Key Features
+## 🌟 Modules & Core Features
 
-### 1. Brand & Design System
-- **Brand**: **FoodZo** (configured centrally in `src/config.js`)
-- **Typography**: `Poppins` for headings, `Inter` for body
-- **Design Tokens**: Configured in `src/styles/tokens.css` with primary orange (`#FF6B35`), dark mode tokens under `[data-theme='dark']`, layered elevation shadows, and 14px card radii
-- **Theme**: Seamless Light / Dark mode with auto-detection of `prefers-color-scheme` and local storage persistence
-- **Motion**: Page transitions and interactive feedback powered by `framer-motion`
-- **Component Library**: Modular UI elements (`Button`, `IconButton`, `Card`, `Badge`, `Chip`, `Skeleton`, `Modal`, `Drawer`, `Rating`, `QtyStepper`, `EmptyState`, `Toggle`, `Input`, `Select`, `Tabs`, `Stepper`, `Toast`)
+### 1. Restaurant Owner Panel (Module A)
+- **Role & Approval**: Distinct `RESTAURANT_OWNER` role. New partners register with restaurant details and start in pending status until superuser approval in Django admin.
+- **Live Dispatch Kanban**: Real-time board with 4 workflow stages (`PLACED` ➔ `ACCEPTED` / `PREPARING` ➔ `READY` ➔ `OUT_FOR_DELIVERY`).
+- **Web Audio Alert**: High-priority chime alert when new orders arrive.
+- **Menu Catalog CRUD**: Category drag & drop ordering, food type pills (Veg/Non-Veg/Egg), spice level scale (0-3), quick in-stock availability switch.
+- **Dish Customization Builder**: Configure portion variants (Half/Full) and add-on groups (Gravies, Sides) with min/max selection rules.
+- **Store Promotions**: Create and manage restaurant-specific discount coupons.
+- **Customer Reviews**: Star-rating breakdown and direct owner reply functionality.
+- **Analytics & Reporting**: Daily revenue trend chart, peak hours distribution bar chart, top 5 selling dishes, and CSV order history export.
+- **Settlement Hub**: Daily payout records showing gross sales, commission deduction, and net store payout.
+- **Store Configuration**: Working hours, prep time, and delivery radius slider with interactive map.
 
-### 2. Customer Experience
-- **Home**: Banner carousel with auto-play & pause on hover, "What's on your mind?" cuisine chips, quick filters (Pure Veg, 4.0+ Rating, Fast Delivery, Offers, Sort), top restaurant cards with offer ribbons and favorite toggles, and "Order Again" cards
-- **Search**: Debounced real-time suggestions (300ms) with local search history and tabs for Restaurants vs. Dishes
-- **Restaurant Details**: Hero banner, category tabs with smooth scroll-spy, Veg-only toggle, dish cards with image fallback, bestseller badges, and bottom floating cart bar
-- **Cart & Offers**: Free delivery progress prompt (orders >= ₹499), delivery instructions, live coupon validation with "View Offers" drawer (e.g. `WELCOME50`, `FLAT75`, `FREEDEL`), 100% rider tip selector, and full itemized bill breakdown
-- **Checkout & Addresses**: Saved address cards (Home, Work, Other) with interactive Google Maps & Geocoding address picker, contact phone, and multiple payment methods (COD, Instant UPI test mode, Card test mode)
-- **Order Tracking**: Animated vertical timeline of order events (`PLACED` → `PREPARING` → `READY` → `OUT_FOR_DELIVERY` → `DELIVERED`), Google Maps live route with moving rider pin, customer live location streaming, and rider call link
-- **Reviews & Ratings**: Post-delivery rating modal with 5-star restaurant rating, rider rating, and comments that dynamically recalculate the restaurant's average rating
-- **Reorder**: 1-click reorder that refills the cart with currently available items
+### 2. Location-Aware Custom Maps (Module B)
+- **Themed Map Styles**: Custom Swiggy-inspired JSON map styles (light & dark mode) with muted land, hidden POIs, and branded orange road highlights.
+- **Branded Markers**: Custom SVG restaurant pins with logo & ETA bubbles, pulsing blue customer dot, animated heading-aware delivery bike marker, and destination pin.
+- **Device GPS Geolocation**: `useUserLocation` hook with permission state tracking (`prompt`, `granted`, `denied`), 10-minute localStorage caching, and zero initial blocking.
+- **LocationGate**: Pre-permission explanation modal with fallback to manual map pinning.
+- **Map View & Synced Carousel**: Seamless toggle between List View and Map View on the Home page, with horizontal card carousel synced to map markers.
+- **Proximity & Radius Enforcement**: Server-side haversine validation ensuring orders are within the restaurant's delivery radius.
 
-### 3. Delivery Partner Experience
-- **Dashboard with Tabs**: Deliveries, Earnings, and History
-- **Online / Offline Toggle**: Offline partners are hidden from dispatch
-- **Delivery Requests**: Restaurant pickup, customer drop address, and earnings payout
-- **Active Trip Mode**: Live GPS map, direct Google Maps turn-by-turn navigation, and customer phone call shortcut
-- **Proximity Enforcement**: Server-side haversine validation (150m radius) before marking order as `DELIVERED`
-- **Earnings Hub**: Daily, weekly, and total earnings, tips breakdown, interactive SVG weekly earnings bar chart, and payout log
-- **Celebration Modal**: Rewarding completion animation on successful delivery
+### 3. Customer Experience & Micro-Interactions (Module C)
+- **Dish Customization Sheet**: Bottom drawer for portion sizes, add-ons, and cooking notes with dynamic price recalculation.
+- **Delivery Slot Scheduling**: Choose between "Deliver Now" (30-35 mins) or "Schedule for Later" (datetime picker).
+- **FoodZo Cash Wallet**: Digital wallet with balance card, instant test top-up, 1-click checkout, and instant automated refund on cancellation.
+- **Referral Rewards**: Unique profile referral codes with 1-click clipboard copy.
+- **Voice Search**: Hands-free search powered by the Web Speech API (`SpeechRecognition`).
+- **In-App Notifications**: Notification bell in header with unread counter and drawer list.
+- **Confetti Explosion**: Rewarding celebratory confetti burst on successful checkout.
 
 ---
 
@@ -54,10 +56,13 @@ python manage.py makemigrations food
 python manage.py migrate
 python manage.py seed_data
 
-# Run unit tests
+# Run 20 comprehensive unit tests
 python manage.py test food --verbosity=2
 
-# Start server
+# (Optional) Run auto-cancel stale orders command
+python manage.py auto_cancel_orders
+
+# Start backend server
 python manage.py runserver 8000
 ```
 > Backend runs at: **http://127.0.0.1:8000** | Django Admin: **http://127.0.0.1:8000/admin**
@@ -82,37 +87,39 @@ npm run dev
 
 ---
 
-## 🔑 Test Credentials
+## 🔑 Test Logins & Credentials
 
-| Role | Username | Password | Dashboard URL |
-|---|---|---|---|
-| **Customer** | `demo` | `demo1234` | http://localhost:5173 |
-| **Delivery Partner** | `rider` | `rider1234` | http://localhost:5173/delivery |
-| **Admin** | `admin` | `admin1234` | http://127.0.0.1:8000/admin |
+| Role | Username | Password | Dashboard URL | Notes |
+|---|---|---|---|---|
+| **Restaurant Owner (Approved)** | `owner1` | `owner1234` | http://localhost:5173/owner | Owns Anjappar Chettinad, live orders, analytics |
+| **Restaurant Owner (Pending)** | `owner2` | `owner2345` | http://localhost:5173/owner | Demonstrates pending verification screen |
+| **Customer** | `demo` | `demo1234` | http://localhost:5173 | Has ₹200 wallet balance, saved addresses |
+| **Delivery Partner** | `rider` | `rider1234` | http://localhost:5173/delivery | Live GPS trip mode, earnings hub |
+| **Admin (Superuser)** | `admin` | `admin1234` | http://127.0.0.1:8000/admin | Restaurant approval action & model administration |
 
 ---
 
 ## 🗺️ Google Maps API Key Setup (Optional)
 
-1. Create a key in [Google Cloud Console](https://console.cloud.google.com) with Maps JavaScript, Places, Directions, and Geocoding APIs enabled.
-2. Create `frontend/.env`:
+1. Create an API key in [Google Cloud Console](https://console.cloud.google.com) with Maps JavaScript, Places, Directions, and Geocoding APIs enabled.
+2. Create or edit `frontend/.env`:
 ```
 VITE_GOOGLE_MAPS_API_KEY=your_google_maps_key
 ```
-3. Restart frontend server (`npm run dev`).
-*(Note: If no key is set, the app gracefully falls back to coordinates and manual address input without crashing).*
+3. Restart the frontend server (`npm run dev`).
+*(Note: If no key is set, the application automatically uses an interactive coordinate-grid fallback view without errors).*
 
 ---
 
-## 📱 Mobile Testing & Phone GPS (ngrok HTTPS)
+## 📱 Mobile Testing & Real GPS (HTTPS via ngrok)
 
-Browsers restrict Geolocation to `localhost` or HTTPS. For testing real GPS on physical mobile phones:
+Modern mobile browsers require HTTPS for the Geolocation API. To test real device GPS on mobile phones:
 
 ```powershell
-# In terminal 1:
+# Terminal 1 - Backend:
 ngrok http 8000
 
-# In terminal 2:
+# Terminal 2 - Frontend:
 ngrok http 5173
 ```
-Update `ALLOWED_HOSTS = ['*']` in `backend/config/settings.py` and access the HTTPS frontend ngrok URL on your smartphone.
+Ensure `ALLOWED_HOSTS = ['*']` is set in `backend/config/settings.py` and access the HTTPS frontend URL on your mobile browser.

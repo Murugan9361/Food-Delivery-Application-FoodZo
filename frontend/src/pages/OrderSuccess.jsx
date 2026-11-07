@@ -1,14 +1,19 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Check, Clock, MapPin, ArrowRight } from 'lucide-react';
 import Button from '../components/ui/Button';
+import { triggerConfetti } from '../utils/confetti';
 
 export default function OrderSuccess() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
   const order = location.state?.order;
+
+  useEffect(() => {
+    triggerConfetti();
+  }, []);
 
   return (
     <div

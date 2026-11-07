@@ -14,6 +14,7 @@ import Toggle from '../components/ui/Toggle';
 import Skeleton from '../components/ui/Skeleton';
 import Modal from '../components/ui/Modal';
 import Button from '../components/ui/Button';
+import DishCustomizationSheet from '../components/DishCustomizationSheet';
 import toast from 'react-hot-toast';
 
 export default function RestaurantPage() {
@@ -35,6 +36,7 @@ export default function RestaurantPage() {
   // Cart Reset Modal
   const [pendingItem, setPendingItem] = useState(null);
   const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [customizingDish, setCustomizingDish] = useState(null);
 
   const categoryRefs = useRef({});
 
@@ -92,13 +94,21 @@ export default function RestaurantPage() {
       setResetModalOpen(true);
       return;
     }
+    if ((item.variants && item.variants.length > 0) || (item.addon_groups && item.addon_groups.length > 0)) {
+      setCustomizingDish(item);
+      return;
+    }
     addToCart(restaurant, item);
   };
 
   const confirmResetAndAdd = () => {
     clearCart();
     if (pendingItem) {
-      addToCart(restaurant, pendingItem);
+      if ((pendingItem.variants && pendingItem.variants.length > 0) || (pendingItem.addon_groups && pendingItem.addon_groups.length > 0)) {
+        setCustomizingDish(pendingItem);
+      } else {
+        addToCart(restaurant, pendingItem);
+      }
       setPendingItem(null);
     }
     setResetModalOpen(false);
@@ -601,6 +611,16 @@ export default function RestaurantPage() {
           </div>
         </div>
       </Modal>
+      {/* 8. Dish Customization Sheet */}
+      <DishCustomizationSheet
+        isOpen={Boolean(customizingDish)}
+        onClose={() => setCustomizingDish(null)}
+        dish={customizingDish}
+        onAddToCart={(customizedItem) => {
+          addToCart(restaurant, customizedItem);
+          toast.success(`Added ${customizedItem.name} to cart`);
+        }}
+      />
     </div>
   );
 }
