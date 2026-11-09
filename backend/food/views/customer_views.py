@@ -1060,6 +1060,26 @@ class CustomerOrderMessagesView(APIView):
         }, status=status.HTTP_201_CREATED)
 
 
+class CustomerCallProxyView(APIView):
+    permission_classes = [IsCustomer]
+
+    def post(self, request, pk):
+        try:
+            order = Order.objects.get(pk=pk, user=request.user)
+        except Order.DoesNotExist:
+            return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        ext = f"{order.id:04d}"
+        return Response({
+            'proxy_number': f"+91 8000-FOODZO-{ext}",
+            'display_number': f"+91 8000 366 396 ext {ext}",
+            'target': 'RIDER',
+            'order_id': order.id,
+            'expires_in_minutes': 30,
+            'message': 'Connecting via secure masked proxy. Your real phone number is protected.'
+        })
+
+
 
 class CustomerLocationView(APIView):
     permission_classes = [IsCustomer]

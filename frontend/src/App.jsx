@@ -129,6 +129,35 @@ function MainLayout() {
     );
   }
 
+  // Full-screen dedicated layout for Delivery Partner / Rider Portal (removes customer header/container margins)
+  if (location.pathname.startsWith('/delivery')) {
+    return (
+      <div style={{ minHeight: '100vh', width: '100%' }}>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route
+              path="/delivery/*"
+              element={
+                <ProtectedRoute role="DELIVERY">
+                  <DeliveryDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/delivery"
+              element={
+                <ProtectedRoute role="DELIVERY">
+                  <DeliveryDashboard />
+                </ProtectedRoute>
+              }
+            />
+          </Routes>
+        </Suspense>
+        <Toast />
+      </div>
+    );
+  }
+
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <Header

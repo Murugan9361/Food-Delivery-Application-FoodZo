@@ -10,7 +10,7 @@ from food.views.customer_views import (
     OrderCreateView, OrderListView, OrderDetailView, OrderCancelView,
     OrderReorderView, OrderReviewView, CustomerLocationView, ProfileView,
     WalletView, NotificationListView, CollectionListView, SupportTicketView,
-    OrderOTPRegenerateView, OrderRateRiderView, CustomerOrderMessagesView
+    OrderOTPRegenerateView, OrderRateRiderView, CustomerOrderMessagesView, CustomerCallProxyView
 )
 from food.views.rider_views import (
     RiderProfileView, RiderOnboardingDocumentsView, RiderStatusView,
@@ -164,6 +164,8 @@ urlpatterns = [
     path('customer/orders/<int:pk>/rate-rider/', OrderRateRiderView.as_view(), name='customer-rate-rider'),
     path('orders/<int:pk>/rate-rider/', OrderRateRiderView.as_view(), name='orders-rate-rider'),
     path('customer/orders/<int:pk>/messages/', CustomerOrderMessagesView.as_view(), name='customer-order-messages'),
+    path('customer/orders/<int:pk>/call/', CustomerCallProxyView.as_view(), name='customer-call-proxy'),
+    path('orders/<int:pk>/call/', CustomerCallProxyView.as_view(), name='orders-call-proxy'),
 
     # SuperAdmin Deposit & Settings for Rider
     path('superadmin/riders/<int:pk>/record-deposit/', SuperAdminRecordDepositView.as_view(), name='superadmin-record-deposit'),

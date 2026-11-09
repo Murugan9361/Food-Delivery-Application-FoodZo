@@ -12,7 +12,7 @@ from food.models import (
     RiderProfile, UserProfile, PlatformSetting, CashDeposit,
     IncentivePlan, RiderIncentiveProgress, RiderEarning,
     SOSAlert, SupportTicket, OrderMessage, RiderRating,
-    AdminAlert, AuditLog
+    AdminAlert, AuditLog, Notification
 )
 from food.seed.seeder import seed_demo_system
 from food.dispatch import dispatch_order_wave
@@ -766,6 +766,46 @@ class RiderWorkflowTests(APITestCase):
         # Rider 1 cannot cancel or deliver rider 2's order
         r_canc = self.client.post(f'/api/rider/orders/{order.id}/cancel/', {'reason': 'Steal'})
         self.assertEqual(r_canc.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_TC590_restaurant_owner_sees_rider_handover_code_and_step(self):
+        order = self._create_ready_order()
+        order.delivery_partner = self.rider1
+        order.handover_code = '4821'
+        order.delivery_step = 'REACHED_RESTAURANT'
+        order.save()
+
+        self.client.force_authenticate(user=self.owner1)
+        resp = self.client.get('/api/owner/orders/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        order_data = next((o for o in resp.data if o['id'] == order.id), None)
+        self.assertIsNotNone(order_data)
+        self.assertEqual(order_data['handover_code'], '4821')
+        self.assertEqual(order_data['delivery_step'], 'REACHED_RESTAURANT')
+        self.assertEqual(order_data['delivery_partner_username'], self.rider1.username)
+
+    def test_TC591_delayed_order_alert_notifies_owner_and_admin(self):
+        order = self._create_ready_order()
+        order.delivery_partner = self.rider1
+        order.delivery_step = 'REACHED_RESTAURANT'
+        order.save()
+
+        self.client.force_authenticate(user=self.rider1)
+        resp_delay = self.client.post(f'/api/rider/orders/{order.id}/order-delayed/', {
+            'reason': 'Kitchen still cooking dishes'
+        })
+        self.assertEqual(resp_delay.status_code, status.HTTP_200_OK)
+
+        order.refresh_from_db()
+        self.assertTrue(order.order_delayed_reported)
+
+        # Check notification to restaurant owner
+        notif = Notification.objects.filter(user=self.owner1, order=order).first()
+        self.assertIsNotNone(notif)
+        self.assertIn('delay', notif.title.lower())
+
+        # Check Admin Alert
+        alert = AdminAlert.objects.filter(order=order, type='ORDER_DELAYED').first()
+        self.assertIsNotNone(alert)
 
     def test_TC592_customer_sees_each_rider_step_on_tracking_and_can_rate_rider(self):
         order = self._create_ready_order()

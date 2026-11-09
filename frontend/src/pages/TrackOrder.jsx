@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   Clock, Phone, ChevronDown, ChevronUp, MapPin, ShieldAlert,
-  XCircle, CheckCircle2, RotateCcw, ArrowLeft
+  XCircle, CheckCircle2, RotateCcw, ArrowLeft, MessageSquare,
+  Star, Send, Bike, Shield
 } from 'lucide-react';
 import api from '../api';
 import LiveMap from '../components/LiveMap';
@@ -34,6 +35,82 @@ export default function TrackOrder() {
   const [pendingPin, setPendingPin] = useState(null);
   const [confirmDistanceModal, setConfirmDistanceModal] = useState(null);
   const [updatingPin, setUpdatingPin] = useState(false);
+
+  // Masked Proxy Call
+  const [callModalOpen, setCallModalOpen] = useState(false);
+  const [callData, setCallData] = useState(null);
+
+  // In-App Chat
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [newChatText, setNewChatText] = useState('');
+
+  // Rate Rider
+  const [rateModalOpen, setRateModalOpen] = useState(false);
+  const [selectedRating, setSelectedRating] = useState(5);
+  const [rateComment, setRateComment] = useState('');
+  const [selectedTags, setSelectedTags] = useState([]);
+  const [submittingRate, setSubmittingRate] = useState(false);
+
+  const handleOpenCall = async () => {
+    try {
+      const res = await api.post(`customer/orders/${id}/call/`);
+      setCallData(res.data);
+      setCallModalOpen(true);
+    } catch {
+      toast.error('Could not initiate masked call relay');
+    }
+  };
+
+  const fetchChatMessages = useCallback(async () => {
+    try {
+      const res = await api.get(`customer/orders/${id}/messages/`);
+      setChatMessages(res.data);
+    } catch {}
+  }, [id]);
+
+  const handleOpenChat = () => {
+    fetchChatMessages();
+    setChatOpen(true);
+  };
+
+  const handleSendChatMessage = async () => {
+    if (!newChatText.trim()) return;
+    try {
+      const res = await api.post(`customer/orders/${id}/messages/`, { text: newChatText });
+      setChatMessages((prev) => [...prev, res.data]);
+      setNewChatText('');
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to send message');
+    }
+  };
+
+  usePolling(fetchChatMessages, 3500, {
+    enabled: Boolean(chatOpen && order && order.status !== 'DELIVERED'),
+    pauseWhenHidden: false,
+  });
+
+  const handleRateRider = async () => {
+    setSubmittingRate(true);
+    try {
+      const fullComment = [
+        selectedTags.join(', '),
+        rateComment.trim()
+      ].filter(Boolean).join(' - ');
+
+      await api.post(`customer/orders/${id}/rate-rider/`, {
+        rating: selectedRating,
+        comment: fullComment || 'Great delivery!',
+      });
+      toast.success('Thank you! Rider rated successfully. ⭐');
+      setRateModalOpen(false);
+      fetchOrder();
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Could not submit rating');
+    } finally {
+      setSubmittingRate(false);
+    }
+  };
 
   const { position, error: geoError } = useLiveLocation();
   const lastSentPos = useRef(null);
@@ -149,7 +226,7 @@ export default function TrackOrder() {
   const isCancelled = order.status === 'CANCELLED';
 
   return (
-    <div style={{ maxWidth: 800, margin: '0 auto', paddingBottom: '6rem' }}>
+    <div style={{ maxWidth: 1140, margin: '0 auto', padding: '0 1rem 6rem' }}>
       {/* Back button */}
       <button
         type="button"
@@ -163,153 +240,509 @@ export default function TrackOrder() {
           fontWeight: 600,
           marginBottom: '1rem',
           cursor: 'pointer',
+          background: 'none',
+          border: 'none',
         }}
       >
         <ArrowLeft size={16} /> All Orders
       </button>
 
-      {/* Top Status Header */}
-      <div
-        style={{
-          background: 'var(--surface)',
-          borderRadius: 'var(--radius-lg)',
-          border: '1px solid var(--border)',
-          boxShadow: 'var(--shadow-sm)',
-          padding: '1.25rem 1.5rem',
-          marginBottom: '1.5rem',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10 }}>
-          <div>
-            <h1 style={{ fontSize: '1.5rem', color: 'var(--ink)' }}>
-              {isDelivered
-                ? 'Order Delivered! 🎉'
-                : isCancelled
-                ? 'Order Cancelled'
-                : 'Arriving in ~' + (order.estimated_minutes || 30) + ' mins'}
-            </h1>
-            <p style={{ color: 'var(--muted)', fontSize: '0.88rem' }}>
-              Order #{order.id} from <strong>{order.restaurant_name}</strong>
-            </p>
+      <div className="track-order-grid">
+        {/* Left Column: Progress, Steppers, OTP & Map */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          {/* Top Status Header */}
+          <div
+            style={{
+              background: 'var(--surface)',
+              borderRadius: 'var(--radius-lg)',
+              border: '1px solid var(--border)',
+              boxShadow: 'var(--shadow-sm)',
+              padding: '1.25rem 1.5rem',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <h1 style={{ fontSize: '1.45rem', color: 'var(--ink)', margin: '0 0 4px' }}>
+                  {isDelivered
+                    ? 'Order Delivered! 🎉'
+                    : isCancelled
+                    ? 'Order Cancelled'
+                    : 'Arriving in ~' + (order.estimated_minutes || 30) + ' mins'}
+                </h1>
+                <p style={{ color: 'var(--muted)', fontSize: '0.85rem', margin: 0 }}>
+                  Order #{order.id} from <strong>{order.restaurant_name}</strong>
+                </p>
+              </div>
+
+              {order.status === 'PLACED' && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  icon={XCircle}
+                  loading={cancelling}
+                  onClick={handleCancelOrder}
+                  style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }}
+                >
+                  Cancel Order
+                </Button>
+              )}
+            </div>
+
+            {/* Overall Order Status Stepper */}
+            <div style={{ marginTop: '1rem' }}>
+              <Stepper status={order.status} orientation="horizontal" />
+            </div>
           </div>
 
-          {order.status === 'PLACED' && (
-            <Button
-              variant="outline"
-              size="sm"
-              icon={XCircle}
-              loading={cancelling}
-              onClick={handleCancelOrder}
-              style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }}
+          {/* Rider Delivery Progression Stepper (When rider is assigned) */}
+          {order.delivery_partner_username && order.status !== 'CANCELLED' && (
+            <div
+              style={{
+                backgroundColor: 'var(--surface)',
+                borderRadius: 'var(--radius-lg)',
+                padding: '1.25rem 1.5rem',
+                border: '1px solid var(--border)',
+                boxShadow: 'var(--shadow-sm)',
+              }}
             >
-              Cancel Order
-            </Button>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.85rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, fontSize: '0.92rem' }}>
+                  <span>🛵</span>
+                  <span>RIDER LIVE DELIVERY PROGRESS</span>
+                </div>
+                <span
+                  style={{
+                    backgroundColor: 'rgba(255,107,53,0.1)',
+                    color: 'var(--primary)',
+                    padding: '3px 9px',
+                    borderRadius: 999,
+                    fontSize: '0.75rem',
+                    fontWeight: 800,
+                  }}
+                >
+                  {order.delivery_step?.replace('_', ' ') || 'ASSIGNED'}
+                </span>
+              </div>
+
+              {/* Step progression indicators */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 6, textAlign: 'center' }}>
+                {[
+                  { key: 'ASSIGNED', label: 'Assigned', icon: '1' },
+                  { key: 'REACHED_RESTAURANT', label: 'At Store', icon: '2' },
+                  { key: 'PICKED_UP', label: 'On Way', icon: '3' },
+                  { key: 'REACHED_CUSTOMER', label: 'Arrived', icon: '4' },
+                  { key: 'DELIVERED', label: 'Delivered', icon: '✓' },
+                ].map((st, idx) => {
+                  const stepOrder = ['ASSIGNED', 'REACHED_RESTAURANT', 'PICKED_UP', 'REACHED_CUSTOMER', 'DELIVERED'];
+                  const currIdx = stepOrder.indexOf(order.delivery_step || 'ASSIGNED');
+                  const isDone = currIdx >= idx || isDelivered;
+                  const isCurrent = currIdx === idx && !isDelivered;
+
+                  return (
+                    <div key={st.key} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                      <div
+                        style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: '50%',
+                          backgroundColor: isDone ? (isCurrent ? 'var(--primary)' : 'var(--success)') : 'var(--border)',
+                          color: isDone ? '#fff' : 'var(--muted)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '0.75rem',
+                          fontWeight: 800,
+                          boxShadow: isCurrent ? '0 0 0 4px rgba(255,107,53,0.2)' : 'none',
+                          transition: 'all 0.2s ease',
+                        }}
+                      >
+                        {st.icon}
+                      </div>
+                      <span
+                        style={{
+                          fontSize: '0.68rem',
+                          fontWeight: isCurrent || isDone ? 700 : 500,
+                          color: isCurrent ? 'var(--primary)' : isDone ? 'var(--ink)' : 'var(--muted)',
+                          marginTop: 4,
+                          lineHeight: 1.2,
+                        }}
+                      >
+                        {st.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 4-digit Delivery Verification OTP Card */}
+          {order.delivery_otp && (order.status === 'READY' || order.status === 'OUT_FOR_DELIVERY') && (
+            <div
+              style={{
+                backgroundColor: 'rgba(27, 166, 114, 0.08)',
+                border: '2px dashed var(--success)',
+                borderRadius: 'var(--radius-lg)',
+                padding: '1.25rem 1.5rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 12,
+              }}
+            >
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 800, color: 'var(--success)', fontSize: '0.95rem' }}>
+                  <CheckCircle2 size={18} />
+                  <span>DELIVERY VERIFICATION OTP</span>
+                </div>
+                <p style={{ margin: '0.25rem 0 0', fontSize: '0.82rem', color: 'var(--muted)' }}>
+                  Share this 4-digit secret PIN with your delivery partner to verify handover.
+                </p>
+              </div>
+
+              <div
+                style={{
+                  backgroundColor: 'var(--surface)',
+                  border: '2px solid var(--success)',
+                  padding: '0.5rem 1.25rem',
+                  borderRadius: 'var(--radius-md)',
+                  fontSize: '1.6rem',
+                  fontWeight: 900,
+                  letterSpacing: '6px',
+                  color: 'var(--success)',
+                  fontFamily: 'monospace',
+                }}
+              >
+                {order.delivery_otp}
+              </div>
+            </div>
+          )}
+
+          {/* Live Map (when READY or OUT_FOR_DELIVERY) */}
+          {(order.status === 'READY' || order.status === 'OUT_FOR_DELIVERY') && (
+            <div
+              style={{
+                background: 'var(--surface)',
+                borderRadius: 'var(--radius-lg)',
+                border: '1px solid var(--border)',
+                boxShadow: 'var(--shadow-sm)',
+                padding: '1.25rem',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+                <h3 style={{ fontSize: '1.05rem', margin: 0, fontWeight: 800 }}>Live Delivery Route</h3>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span
+                    style={{
+                      fontSize: '0.78rem',
+                      color: order.customer_location_source === 'MANUAL' ? 'var(--warning)' : 'var(--success)',
+                      fontWeight: 700,
+                    }}
+                  >
+                    ● {order.customer_location_source === 'MANUAL' ? 'MANUAL PIN' : 'LIVE GPS'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingPin({
+                        lat: parseFloat(order.dest_lat),
+                        lng: parseFloat(order.dest_lng),
+                        address: order.address,
+                      });
+                      setManualModalOpen(true);
+                    }}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      border: '1px solid var(--border)',
+                      backgroundColor: 'var(--surface)',
+                      color: 'var(--ink)',
+                      fontSize: '0.75rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 4,
+                    }}
+                  >
+                    <MapPin size={12} /> Adjust Pin
+                  </button>
+                </div>
+              </div>
+              <LiveMap order={order} role="customer" />
+            </div>
+          )}
+
+          {/* Live GPS Sharing Control */}
+          {isShareState && (
+            <div
+              style={{
+                background: 'var(--primary-light)',
+                borderRadius: 'var(--radius-md)',
+                padding: '12px 16px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+              }}
+            >
+              <div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600, fontSize: '0.88rem', color: 'var(--primary-dark)' }}>
+                  <input
+                    type="checkbox"
+                    checked={sharing}
+                    onChange={(e) => setSharing(e.target.checked)}
+                    style={{ width: 'auto' }}
+                  />
+                  Share my live location with delivery partner
+                </label>
+                <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: 2 }}>
+                  🔒 Stops and clears automatically once delivered.
+                </div>
+              </div>
+            </div>
           )}
         </div>
 
-        {/* Stepper */}
-        <Stepper status={order.status} orientation="horizontal" />
-      </div>
+        {/* Right Column: Rider Contact, Rate Rider, Bill & Timeline */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          {/* Rider Contact Card */}
+          {order.delivery_partner_username && (
+            <div
+              style={{
+                background: 'var(--surface)',
+                borderRadius: 'var(--radius-lg)',
+                border: '1px solid var(--border)',
+                boxShadow: 'var(--shadow-sm)',
+                padding: '1.25rem',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                <div
+                  style={{
+                    width: 50,
+                    height: 50,
+                    borderRadius: '50%',
+                    background: 'var(--primary-light)',
+                    color: 'var(--primary)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontWeight: 800,
+                    fontSize: '1.25rem',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {order.delivery_partner_details?.photo_url ? (
+                    <img src={order.delivery_partner_details.photo_url} alt="Rider" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  ) : (
+                    '🚴'
+                  )}
+                </div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 800, fontSize: '1.02rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span>{order.delivery_partner_details?.name || order.delivery_partner_username}</span>
+                    <span style={{ fontSize: '0.82rem', color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: 2 }}>
+                      <Star size={13} fill="var(--primary)" /> {order.delivery_partner_details?.rating || 4.8}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--muted)', marginTop: 2 }}>
+                    {order.delivery_partner_details?.vehicle_type || 'Bike'} {order.delivery_partner_details?.vehicle_number ? `· ${order.delivery_partner_details.vehicle_number}` : ''}
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--success)', fontWeight: 700, marginTop: 2 }}>
+                    ✓ Verified Delivery Partner
+                  </div>
+                </div>
+              </div>
 
-      {/* 4-digit Delivery Verification OTP Card */}
-      {order.delivery_otp && (order.status === 'READY' || order.status === 'OUT_FOR_DELIVERY') && (
-        <div
-          style={{
-            backgroundColor: 'rgba(27, 166, 114, 0.08)',
-            border: '2px dashed var(--success)',
-            borderRadius: 'var(--radius-lg)',
-            padding: '1.25rem 1.5rem',
-            marginBottom: '1.5rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 12,
-          }}
-        >
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 800, color: 'var(--success)', fontSize: '0.95rem' }}>
-              <CheckCircle2 size={18} />
-              <span>DELIVERY VERIFICATION OTP</span>
+              {/* Action Buttons: Masked Call & In-App Chat */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: '1.1rem' }}>
+                <button
+                  type="button"
+                  onClick={handleOpenCall}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    padding: '8px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1.5px solid var(--primary)',
+                    backgroundColor: 'var(--surface)',
+                    color: 'var(--primary)',
+                    fontWeight: 700,
+                    fontSize: '0.82rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Phone size={14} /> Call (Masked)
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenChat}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    padding: '8px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--primary)',
+                    color: '#fff',
+                    border: 'none',
+                    fontWeight: 700,
+                    fontSize: '0.82rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <MessageSquare size={14} /> Chat Partner
+                </button>
+              </div>
             </div>
-            <p style={{ margin: '0.25rem 0 0', fontSize: '0.82rem', color: 'var(--muted)' }}>
-              Share this 4-digit secret PIN with your delivery partner to verify handover.
-            </p>
-          </div>
+          )}
 
+          {/* Rate Your Rider Card (Post-delivery) */}
+          {isDelivered && order.delivery_partner_username && (
+            <div
+              style={{
+                background: 'linear-gradient(135deg, rgba(255,107,53,0.08), rgba(27,166,114,0.08))',
+                borderRadius: 'var(--radius-lg)',
+                border: '1px solid rgba(255,107,53,0.2)',
+                padding: '1.25rem',
+                boxShadow: 'var(--shadow-sm)',
+              }}
+            >
+              {order.has_rated_rider ? (
+                <div style={{ textAlign: 'center', padding: '0.5rem' }}>
+                  <div style={{ fontSize: '1.5rem', marginBottom: 4 }}>⭐</div>
+                  <div style={{ fontWeight: 800, fontSize: '0.92rem', color: 'var(--success)' }}>
+                    Thank you for rating your delivery partner!
+                  </div>
+                  <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: 'var(--muted)' }}>
+                    Your feedback helps us reward top performing riders.
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                    <span style={{ fontSize: '1.2rem' }}>⭐</span>
+                    <span style={{ fontWeight: 800, fontSize: '0.95rem' }}>How was your delivery?</span>
+                  </div>
+                  <p style={{ margin: '0 0 1rem', fontSize: '0.8rem', color: 'var(--muted)' }}>
+                    Rate {order.delivery_partner_details?.name || order.delivery_partner_username} for speedy and safe delivery.
+                  </p>
+                  <Button
+                    variant="primary"
+                    style={{ width: '100%', padding: '0.65rem' }}
+                    onClick={() => setRateModalOpen(true)}
+                  >
+                    Rate Delivery Partner
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Collapsible Bill Details */}
           <div
             style={{
-              backgroundColor: 'var(--surface)',
-              border: '2px solid var(--success)',
-              padding: '0.5rem 1.25rem',
-              borderRadius: 'var(--radius-md)',
-              fontSize: '1.6rem',
-              fontWeight: 900,
-              letterSpacing: '6px',
-              color: 'var(--success)',
-              fontFamily: 'monospace',
+              background: 'var(--surface)',
+              borderRadius: 'var(--radius-lg)',
+              border: '1px solid var(--border)',
+              boxShadow: 'var(--shadow-sm)',
+              overflow: 'hidden',
             }}
           >
-            {order.delivery_otp}
-          </div>
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={() => setBillOpen(!billOpen)}
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '1rem 1.25rem',
+                background: 'none',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>Order & Bill Details</div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--muted)', marginTop: 2 }}>
+                  {order.items?.length || 0} items • Total: ₹{order.total}
+                </div>
+              </div>
+              {billOpen ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+            </button>
 
-      {/* Live Map (when READY or OUT_FOR_DELIVERY) */}
-      {(order.status === 'READY' || order.status === 'OUT_FOR_DELIVERY') && (
-        <div
-          style={{
-            background: 'var(--surface)',
-            borderRadius: 'var(--radius-lg)',
-            border: '1px solid var(--border)',
-            boxShadow: 'var(--shadow-sm)',
-            padding: '1.25rem',
-            marginBottom: '1.5rem',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
-            <h3 style={{ fontSize: '1.1rem', margin: 0 }}>Live Delivery Tracker</h3>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span
-                style={{
-                  fontSize: '0.78rem',
-                  color: order.customer_location_source === 'MANUAL' ? 'var(--warning)' : 'var(--success)',
-                  fontWeight: 700,
-                }}
-              >
-                ● {order.customer_location_source === 'MANUAL' ? 'MANUAL PIN' : 'AUTO GPS'}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setPendingPin({
-                    lat: parseFloat(order.dest_lat),
-                    lng: parseFloat(order.dest_lng),
-                    address: order.address,
-                  });
-                  setManualModalOpen(true);
-                }}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: 999,
-                  border: '1px solid var(--border)',
-                  backgroundColor: 'var(--surface)',
-                  color: 'var(--ink)',
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
-              >
-                <MapPin size={12} /> Adjust Pin
-              </button>
-            </div>
+            {billOpen && (
+              <div style={{ padding: '0 1.25rem 1.25rem', borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
+                  {order.items?.map((it) => (
+                    <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
+                      <span>{it.quantity}x {it.menu_item_name}</span>
+                      <span>₹{(it.price * it.quantity).toFixed(2)}</span>
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ height: 1, background: 'var(--border)', margin: '8px 0' }} />
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.82rem', color: 'var(--muted)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>Subtotal</span>
+                    <span>₹{order.subtotal || order.total}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>Delivery Fee</span>
+                    <span>₹{order.delivery_fee || '0.00'}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>GST & Platform Charges</span>
+                    <span>₹{order.tax || '0.00'}</span>
+                  </div>
+                  {Number(order.discount) > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--success)', fontWeight: 600 }}>
+                      <span>Discount</span>
+                      <span>-₹{order.discount}</span>
+                    </div>
+                  )}
+                  {Number(order.tip) > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span>Rider Tip</span>
+                      <span>₹{order.tip}</span>
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.95rem', fontWeight: 900, color: 'var(--ink)', marginTop: 4 }}>
+                    <span>Total Paid</span>
+                    <span style={{ color: 'var(--primary)' }}>₹{order.total}</span>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-          <LiveMap order={order} role="customer" />
+
+          {/* Timeline Events Card */}
+          {order.events && order.events.length > 0 && (
+            <div
+              style={{
+                background: 'var(--surface)',
+                borderRadius: 'var(--radius-lg)',
+                border: '1px solid var(--border)',
+                boxShadow: 'var(--shadow-sm)',
+                padding: '1.25rem',
+              }}
+            >
+              <h3 style={{ fontSize: '1rem', fontWeight: 800, marginBottom: '0.85rem' }}>Order Timeline</h3>
+              <Stepper status={order.status} orientation="vertical" />
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
       {/* Adjust Pin Modal */}
       {manualModalOpen && pendingPin && (
@@ -369,195 +802,208 @@ export default function TrackOrder() {
         </Modal>
       )}
 
-      {/* Live GPS Sharing Control */}
-      {isShareState && (
-        <div
-          style={{
-            background: 'var(--primary-light)',
-            borderRadius: 'var(--radius-md)',
-            padding: '12px 16px',
-            marginBottom: '1.5rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
-          <div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem', color: 'var(--primary-dark)' }}>
-              <input
-                type="checkbox"
-                checked={sharing}
-                onChange={(e) => setSharing(e.target.checked)}
-                style={{ width: 'auto' }}
-              />
-              Share my live location with delivery partner
-            </label>
-            <div style={{ fontSize: '0.78rem', color: 'var(--muted)', marginTop: 2 }}>
-              🔒 Protected by privacy: stops and clears automatically after delivery.
+      {/* Masked Call Modal */}
+      {callModalOpen && callData && (
+        <Modal isOpen={true} onClose={() => setCallModalOpen(false)} title="Call Delivery Partner">
+          <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1rem 0' }}>
+            <div style={{ fontSize: '2.5rem' }}>🛡️</div>
+            <div>
+              <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>Connecting via Protected Privacy Relay</div>
+              <div style={{ fontSize: '1.25rem', fontWeight: 800, marginTop: 4 }}>
+                {callData.display_number}
+              </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: 4 }}>
+                Your real phone number is protected and hidden from the rider.
+              </div>
             </div>
-          </div>
-        </div>
-      )}
 
-      {/* Rider Contact Card */}
-      {order.delivery_partner_username && (
-        <div
-          style={{
-            background: 'var(--surface)',
-            borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--border)',
-            boxShadow: 'var(--shadow-sm)',
-            padding: '1.25rem',
-            marginBottom: '1.5rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div
+            <a
+              href={`tel:${callData.proxy_number}`}
               style={{
-                width: 44,
-                height: 44,
-                borderRadius: '50%',
-                background: 'var(--primary-light)',
-                color: 'var(--primary)',
+                textDecoration: 'none',
+                backgroundColor: 'var(--success)',
+                color: '#fff',
+                padding: '0.75rem',
+                borderRadius: 'var(--radius-md)',
+                fontWeight: 800,
+                fontSize: '0.95rem',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontWeight: 700,
-                fontSize: '1rem',
+                gap: 8,
               }}
             >
-              🚴
-            </div>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: '1rem' }}>
-                {order.delivery_partner_username}
-              </div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
-                Your Assigned Delivery Partner
-              </div>
-            </div>
+              <Phone size={16} />
+              <span>Call via Secure Proxy</span>
+            </a>
           </div>
-
-          <a
-            href={`tel:${order.phone}`}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '8px 16px',
-              borderRadius: 'var(--radius-pill)',
-              border: '1.5px solid var(--primary)',
-              color: 'var(--primary)',
-              fontWeight: 700,
-              fontSize: '0.85rem',
-            }}
-          >
-            <Phone size={14} /> Call Rider
-          </a>
-        </div>
+        </Modal>
       )}
 
-      {/* Timeline Events Card */}
-      {order.events && order.events.length > 0 && (
-        <div
-          style={{
-            background: 'var(--surface)',
-            borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--border)',
-            boxShadow: 'var(--shadow-sm)',
-            padding: '1.25rem',
-            marginBottom: '1.5rem',
-          }}
-        >
-          <h3 style={{ fontSize: '1.1rem', marginBottom: '1rem' }}>Order Timeline</h3>
-          <Stepper status={order.status} orientation="vertical" />
-        </div>
-      )}
-
-      {/* Collapsible Bill Details */}
-      <div
-        style={{
-          background: 'var(--surface)',
-          borderRadius: 'var(--radius-md)',
-          border: '1px solid var(--border)',
-          boxShadow: 'var(--shadow-sm)',
-          overflow: 'hidden',
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setBillOpen(!billOpen)}
-          style={{
-            width: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '1rem 1.25rem',
-            background: 'none',
-            border: 'none',
-            cursor: 'pointer',
-            textAlign: 'left',
-          }}
-        >
-          <div>
-            <div style={{ fontWeight: 700, fontSize: '0.98rem' }}>Order & Bill Details</div>
-            <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>
-              {order.items?.length || 0} items • Total: ₹{order.total}
-            </div>
-          </div>
-          {billOpen ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
-        </button>
-
-        {billOpen && (
-          <div style={{ padding: '0 1.25rem 1.25rem', borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
-              {order.items?.map((it) => (
-                <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem' }}>
-                  <span>{it.quantity}x {it.menu_item_name}</span>
-                  <span>₹{(it.price * it.quantity).toFixed(2)}</span>
+      {/* In-App Chat Modal */}
+      {chatOpen && (
+        <Modal isOpen={true} onClose={() => setChatOpen(false)} title="Chat with Delivery Partner">
+          <div style={{ display: 'flex', flexDirection: 'column', height: 360 }}>
+            <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8, paddingRight: 4 }}>
+              {chatMessages.length === 0 ? (
+                <div style={{ textAlign: 'center', color: 'var(--muted)', fontSize: '0.8rem', marginTop: '2rem' }}>
+                  No messages yet. Send a message to coordinate handover.
                 </div>
+              ) : (
+                chatMessages.map((m) => (
+                  <div
+                    key={m.id}
+                    style={{
+                      alignSelf: m.sender_role === 'CUSTOMER' ? 'flex-end' : 'flex-start',
+                      backgroundColor: m.sender_role === 'CUSTOMER' ? 'var(--primary)' : 'var(--surface)',
+                      color: m.sender_role === 'CUSTOMER' ? '#fff' : 'var(--ink)',
+                      padding: '0.5rem 0.8rem',
+                      borderRadius: 'var(--radius-md)',
+                      maxWidth: '75%',
+                      fontSize: '0.82rem',
+                    }}
+                  >
+                    <div>{m.text}</div>
+                    <div style={{ fontSize: '0.65rem', opacity: 0.8, textAlign: 'right', marginTop: 2 }}>
+                      {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border)' }}>
+              <input
+                type="text"
+                placeholder="Type a message..."
+                value={newChatText}
+                onChange={(e) => setNewChatText(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleSendChatMessage()}
+                style={{
+                  flex: 1,
+                  padding: '0.6rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border)',
+                  backgroundColor: 'var(--bg)',
+                  color: 'var(--ink)',
+                  fontSize: '0.85rem',
+                }}
+              />
+              <Button variant="primary" icon={<Send size={14} />} onClick={handleSendChatMessage}>
+                Send
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Rate Rider Modal */}
+      {rateModalOpen && (
+        <Modal isOpen={true} onClose={() => setRateModalOpen(false)} title="Rate Delivery Partner">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', padding: '0.5rem 0' }}>
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: '0.85rem', color: 'var(--muted)' }}>How was your delivery experience with</div>
+              <div style={{ fontWeight: 800, fontSize: '1.1rem', marginTop: 2 }}>
+                {order.delivery_partner_details?.name || order.delivery_partner_username}?
+              </div>
+            </div>
+
+            {/* Interactive Stars */}
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  onClick={() => setSelectedRating(star)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: '1.8rem',
+                    color: star <= selectedRating ? '#F59E0B' : 'var(--border)',
+                    transition: 'transform 0.15s ease',
+                  }}
+                >
+                  ★
+                </button>
               ))}
             </div>
 
-            <div style={{ height: 1, background: 'var(--border)', margin: '8px 0' }} />
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.85rem', color: 'var(--muted)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Subtotal</span>
-                <span>₹{order.subtotal || order.total}</span>
+            {/* Quick Feedback Tags */}
+            <div>
+              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--muted)', marginBottom: 6 }}>
+                What did they do well?
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Delivery Fee</span>
-                <span>₹{order.delivery_fee || '0.00'}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>GST & Platform Charges</span>
-                <span>₹{order.tax || '0.00'}</span>
-              </div>
-              {Number(order.discount) > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--success)', fontWeight: 600 }}>
-                  <span>Discount</span>
-                  <span>-₹{order.discount}</span>
-                </div>
-              )}
-              {Number(order.tip) > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Rider Tip</span>
-                  <span>₹{order.tip}</span>
-                </div>
-              )}
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1rem', fontWeight: 800, color: 'var(--ink)', marginTop: 4 }}>
-                <span>Total Paid</span>
-                <span style={{ color: 'var(--primary)' }}>₹{order.total}</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {['Super Fast', 'Polite & Friendly', 'Followed Instructions', 'Handled with Care'].map((tag) => {
+                  const isSel = selectedTags.includes(tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTags((prev) =>
+                          isSel ? prev.filter((t) => t !== tag) : [...prev, tag]
+                        );
+                      }}
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: 999,
+                        border: isSel ? '1.5px solid var(--primary)' : '1px solid var(--border)',
+                        backgroundColor: isSel ? 'var(--primary-light)' : 'var(--surface)',
+                        color: isSel ? 'var(--primary)' : 'var(--ink)',
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {tag}
+                    </button>
+                  );
+                })}
               </div>
             </div>
+
+            {/* Comments */}
+            <div>
+              <textarea
+                rows={3}
+                placeholder="Leave an optional comment for your delivery partner..."
+                value={rateComment}
+                onChange={(e) => setRateComment(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '0.6rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border)',
+                  backgroundColor: 'var(--bg)',
+                  color: 'var(--ink)',
+                  fontSize: '0.85rem',
+                }}
+              />
+            </div>
+
+            <Button variant="primary" loading={submittingRate} onClick={handleRateRider}>
+              Submit Rating & Feedback
+            </Button>
           </div>
-        )}
-      </div>
+        </Modal>
+      )}
+
+      {/* Responsive layout CSS */}
+      <style>{`
+        .track-order-grid {
+          display: grid;
+          grid-template-columns: 1fr;
+          gap: 1.5rem;
+        }
+        @media (min-width: 900px) {
+          .track-order-grid {
+            grid-template-columns: 1.35fr 1fr;
+            align-items: start;
+          }
+        }
+      `}</style>
     </div>
   );
 }

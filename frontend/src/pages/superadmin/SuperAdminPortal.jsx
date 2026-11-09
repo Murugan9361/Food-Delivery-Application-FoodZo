@@ -2,6 +2,7 @@ import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import SuperAdminLayout from '../../components/layout/SuperAdminLayout';
 import Dashboard from './Dashboard';
+import Users from './Users';
 import LiveMap from './LiveMap';
 import Restaurants from './Restaurants';
 import Riders from './Riders';
@@ -16,6 +17,7 @@ export default function SuperAdminPortal() {
     <SuperAdminLayout>
       <Routes>
         <Route index element={<Dashboard />} />
+        <Route path="users" element={<Users />} />
         <Route path="map" element={<LiveMap />} />
         <Route path="restaurants" element={<Restaurants />} />
         <Route path="riders" element={<Riders />} />

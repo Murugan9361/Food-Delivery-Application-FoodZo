@@ -12,6 +12,7 @@ import api from '../../api';
 
 const navItems = [
   { to: '/superadmin', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/superadmin/users', label: 'Users', icon: Users },
   { to: '/superadmin/map', label: 'Live Map', icon: MapPin },
   { to: '/superadmin/restaurants', label: 'Restaurants', icon: Store },
   { to: '/superadmin/riders', label: 'Riders', icon: Bike },

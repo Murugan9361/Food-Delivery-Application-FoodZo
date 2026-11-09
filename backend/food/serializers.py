@@ -337,7 +337,7 @@ class OrderSerializer(serializers.ModelSerializer):
             'estimated_minutes', 'accepted_at', 'delivered_at', 'rejection_reason',
             'prep_time_min', 'scheduled_for', 'delivery_otp', 'is_manual_location',
             'customer_location_source', 'rider_location_source', 'manual_checkin_stage',
-            'items', 'events', 'review', 'created_at', 'updated_at'
+            'items', 'events', 'review', 'created_at', 'updated_at', 'delivery_step',
         ]
 
     def to_representation(self, instance):
@@ -361,6 +361,22 @@ class OrderSerializer(serializers.ModelSerializer):
             if instance.status in ['CANCELLED', 'REJECTED']:
                 data['delivery_partner'] = None
                 data['delivery_partner_username'] = None
+
+        if instance.delivery_partner:
+            rp = getattr(instance.delivery_partner, 'rider_profile', None)
+            up = getattr(instance.delivery_partner, 'userprofile', None)
+            data['delivery_partner_details'] = {
+                'username': instance.delivery_partner.username,
+                'name': instance.delivery_partner.get_full_name() or instance.delivery_partner.username,
+                'photo_url': rp.photo_url if rp else None,
+                'vehicle_type': rp.vehicle_type if rp else 'Bike',
+                'vehicle_number': rp.vehicle_number if rp else '',
+                'rating': float(up.rating) if up and hasattr(up, 'rating') and up.rating else 4.8,
+            }
+        else:
+            data['delivery_partner_details'] = None
+
+        data['has_rated_rider'] = hasattr(instance, 'rider_rating')
         return data
 
 
@@ -540,7 +556,8 @@ class OwnerOrderSerializer(serializers.ModelSerializer):
             'payment_status', 'instructions', 'status', 'delivery_partner_username',
             'delivery_partner_phone', 'prep_time_min', 'accepted_at', 'rejection_reason',
             'scheduled_for', 'is_manual_location', 'customer_location_source',
-            'rider_location_source', 'manual_checkin_stage', 'items', 'created_at', 'updated_at'
+            'rider_location_source', 'manual_checkin_stage', 'items', 'created_at', 'updated_at',
+            'handover_code', 'delivery_step', 'order_delayed_reported'
         ]
 
     def to_representation(self, instance):
