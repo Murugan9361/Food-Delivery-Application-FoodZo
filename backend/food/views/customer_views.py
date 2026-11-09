@@ -962,6 +962,105 @@ class OrderReviewView(APIView):
         return Response(ReviewSerializer(review).data, status=status.HTTP_201_CREATED)
 
 
+class OrderRateRiderView(APIView):
+    permission_classes = [IsCustomer]
+
+    def post(self, request, pk):
+        try:
+            order = Order.objects.get(pk=pk, user=request.user)
+        except Order.DoesNotExist:
+            return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if order.status != 'DELIVERED':
+            return Response({'detail': 'Rider can only be rated after delivery.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not order.delivery_partner:
+            return Response({'detail': 'No rider was assigned to this order.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        from ..models import RiderRating
+        if hasattr(order, 'rider_rating'):
+            return Response({'detail': 'You have already rated the rider for this order.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            rating_val = int(request.data.get('rating', 5))
+            if not 1 <= rating_val <= 5:
+                raise ValueError()
+        except (TypeError, ValueError):
+            return Response({'detail': 'Rating must be an integer between 1 and 5.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        comment = request.data.get('comment', '').strip()
+
+        rider_rating = RiderRating.objects.create(
+            order=order,
+            rider=order.delivery_partner,
+            customer=request.user,
+            rating=rating_val,
+            comment=comment
+        )
+
+        return Response({
+            'id': rider_rating.id,
+            'rating': rider_rating.rating,
+            'comment': rider_rating.comment,
+            'message': 'Thank you! Rider rated successfully.'
+        }, status=status.HTTP_201_CREATED)
+
+
+class CustomerOrderMessagesView(APIView):
+    permission_classes = [IsCustomer]
+
+    def get(self, request, pk):
+        try:
+            order = Order.objects.get(pk=pk, user=request.user)
+        except Order.DoesNotExist:
+            return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        from ..models import OrderMessage
+        msgs = OrderMessage.objects.filter(order=order).order_by('created_at')
+        return Response([
+            {
+                'id': m.id,
+                'sender': m.sender.username,
+                'sender_role': m.sender_role,
+                'text': m.text,
+                'created_at': m.created_at.isoformat()
+            } for m in msgs
+        ])
+
+    def post(self, request, pk):
+        try:
+            order = Order.objects.get(pk=pk, user=request.user)
+        except Order.DoesNotExist:
+            return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if order.status not in ['ACCEPTED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY']:
+            return Response({'detail': 'Chat is only active during order delivery.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        raw_text = request.data.get('text', '').strip()
+        if not raw_text:
+            return Response({'detail': 'Message cannot be empty.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        from .rider_views import clean_profanity
+        clean_text = clean_profanity(raw_text)
+
+        from ..models import OrderMessage
+        msg = OrderMessage.objects.create(
+            order=order,
+            sender=request.user,
+            sender_role='CUSTOMER',
+            text=clean_text
+        )
+
+        return Response({
+            'id': msg.id,
+            'sender': request.user.username,
+            'sender_role': 'CUSTOMER',
+            'text': clean_text,
+            'created_at': msg.created_at.isoformat()
+        }, status=status.HTTP_201_CREATED)
+
+
+
 class CustomerLocationView(APIView):
     permission_classes = [IsCustomer]
     throttle_classes = [LocationThrottle]

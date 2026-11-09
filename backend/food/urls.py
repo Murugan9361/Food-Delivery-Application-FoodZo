@@ -10,7 +10,18 @@ from food.views.customer_views import (
     OrderCreateView, OrderListView, OrderDetailView, OrderCancelView,
     OrderReorderView, OrderReviewView, CustomerLocationView, ProfileView,
     WalletView, NotificationListView, CollectionListView, SupportTicketView,
-    OrderOTPRegenerateView
+    OrderOTPRegenerateView, OrderRateRiderView, CustomerOrderMessagesView
+)
+from food.views.rider_views import (
+    RiderProfileView, RiderOnboardingDocumentsView, RiderStatusView,
+    RiderHeartbeatView, RiderOffersView, RiderOfferAcceptView, RiderOfferDeclineView,
+    RiderActiveOrdersView, RiderOrdersHistoryView, RiderReachedRestaurantView,
+    RiderOrderDelayedView, RiderPickedUpView, RiderReachedCustomerView,
+    RiderCustomerUnreachableView, RiderUnableToDeliverView, RiderDeliverView,
+    RiderOrderCancelView as RiderCancelView, RiderOrderMessagesView, RiderCallProxyView,
+    RiderEarningsSummaryView, RiderEarningsBreakdownView, RiderIncentivesView,
+    RiderCashView, RiderRatingsView, RiderDemandZonesView, RiderSOSView,
+    RiderSupportTicketView
 )
 from food.views.delivery_views import (
     DeliveryOnlineToggleView, AvailableOrdersView, AcceptOrderView,
@@ -52,7 +63,11 @@ from food.views.superadmin_views import (
     SuperAdminRestaurantCategoryListView, SuperAdminRestaurantCategoryDetailView,
     SuperAdminRestaurantItemListView, SuperAdminRestaurantItemDetailView,
     SuperAdminRestaurantItemToggleView, SuperAdminNearbyRidersView,
-    SuperAdminRevealRiderPhoneView
+    SuperAdminRevealRiderPhoneView,
+    SuperAdminOverviewView,
+    SuperAdminUserListCreateView, SuperAdminUserDetailView,
+    SuperAdminUserResetPasswordView, SuperAdminUserDeactivateView, SuperAdminUserReactivateView,
+    SuperAdminRecordDepositView, SuperAdminPlatformSettingsView, SuperAdminIncentivePlanListCreateView
 )
 
 urlpatterns = [
@@ -103,7 +118,7 @@ urlpatterns = [
     # Support
     path('support/tickets/', SupportTicketView.as_view(), name='support-tickets'),
 
-    # Delivery Partner
+    # Delivery Partner (Legacy compatibility)
     path('delivery/online/', DeliveryOnlineToggleView.as_view(), name='delivery-online'),
     path('delivery/available/', AvailableOrdersView.as_view(), name='delivery-available'),
     path('delivery/offers/', DeliveryOffersView.as_view(), name='delivery-offers'),
@@ -114,6 +129,46 @@ urlpatterns = [
     path('delivery/orders/<int:pk>/deliver/', OrderDeliverView.as_view(), name='delivery-deliver'),
     path('delivery/orders/<int:pk>/location/', DeliveryLocationView.as_view(), name='delivery-location'),
     path('delivery/earnings/', DeliveryEarningsView.as_view(), name='delivery-earnings'),
+
+    # Modern Rider Workflow APIs (/api/rider/...)
+    path('rider/profile/', RiderProfileView.as_view(), name='rider-profile'),
+    path('rider/onboarding/documents/', RiderOnboardingDocumentsView.as_view(), name='rider-onboarding-documents'),
+    path('rider/status/', RiderStatusView.as_view(), name='rider-status'),
+    path('rider/heartbeat/', RiderHeartbeatView.as_view(), name='rider-heartbeat'),
+    path('rider/offers/', RiderOffersView.as_view(), name='rider-offers'),
+    path('rider/offers/<int:pk>/accept/', RiderOfferAcceptView.as_view(), name='rider-offer-accept'),
+    path('rider/offers/<int:pk>/decline/', RiderOfferDeclineView.as_view(), name='rider-offer-decline'),
+    path('rider/orders/active/', RiderActiveOrdersView.as_view(), name='rider-orders-active'),
+    path('rider/orders/history/', RiderOrdersHistoryView.as_view(), name='rider-orders-history'),
+    path('rider/orders/<int:pk>/reached-restaurant/', RiderReachedRestaurantView.as_view(), name='rider-reached-restaurant'),
+    path('rider/orders/<int:pk>/order-delayed/', RiderOrderDelayedView.as_view(), name='rider-order-delayed'),
+    path('rider/orders/<int:pk>/picked-up/', RiderPickedUpView.as_view(), name='rider-picked-up'),
+    path('rider/orders/<int:pk>/reached-customer/', RiderReachedCustomerView.as_view(), name='rider-reached-customer'),
+    path('rider/orders/<int:pk>/customer-unreachable/', RiderCustomerUnreachableView.as_view(), name='rider-customer-unreachable'),
+    path('rider/orders/<int:pk>/unable-to-deliver/', RiderUnableToDeliverView.as_view(), name='rider-unable-to-deliver'),
+    path('rider/orders/<int:pk>/deliver/', RiderDeliverView.as_view(), name='rider-deliver'),
+    path('rider/orders/<int:pk>/cancel/', RiderCancelView.as_view(), name='rider-cancel'),
+    path('rider/orders/<int:pk>/messages/', RiderOrderMessagesView.as_view(), name='rider-order-messages'),
+    path('rider/orders/<int:pk>/call/', RiderCallProxyView.as_view(), name='rider-call-proxy'),
+    path('rider/earnings/summary/', RiderEarningsSummaryView.as_view(), name='rider-earnings-summary'),
+    path('rider/earnings/breakdown/', RiderEarningsBreakdownView.as_view(), name='rider-earnings-breakdown'),
+    path('rider/earnings/payouts/', RiderEarningsBreakdownView.as_view(), name='rider-earnings-payouts'),
+    path('rider/incentives/', RiderIncentivesView.as_view(), name='rider-incentives'),
+    path('rider/cash/', RiderCashView.as_view(), name='rider-cash'),
+    path('rider/ratings/', RiderRatingsView.as_view(), name='rider-ratings'),
+    path('rider/demand-zones/', RiderDemandZonesView.as_view(), name='rider-demand-zones'),
+    path('rider/sos/', RiderSOSView.as_view(), name='rider-sos'),
+    path('rider/support/tickets/', RiderSupportTicketView.as_view(), name='rider-support-tickets'),
+
+    # Customer Rider Interaction
+    path('customer/orders/<int:pk>/rate-rider/', OrderRateRiderView.as_view(), name='customer-rate-rider'),
+    path('orders/<int:pk>/rate-rider/', OrderRateRiderView.as_view(), name='orders-rate-rider'),
+    path('customer/orders/<int:pk>/messages/', CustomerOrderMessagesView.as_view(), name='customer-order-messages'),
+
+    # SuperAdmin Deposit & Settings for Rider
+    path('superadmin/riders/<int:pk>/record-deposit/', SuperAdminRecordDepositView.as_view(), name='superadmin-record-deposit'),
+    path('superadmin/platform-settings/', SuperAdminPlatformSettingsView.as_view(), name='superadmin-platform-settings'),
+    path('superadmin/incentives/', SuperAdminIncentivePlanListCreateView.as_view(), name='superadmin-incentives'),
 
     # Restaurant Owner APIs (/api/owner/...)
     path('owner/restaurant/', OwnerRestaurantView.as_view(), name='owner-restaurant'),
@@ -216,7 +271,15 @@ urlpatterns = [
     path('superadmin/exports/payouts/', SuperAdminExportPayoutsView.as_view(), name='superadmin-export-payouts'),
     path('superadmin/exports/audit/', SuperAdminExportAuditView.as_view(), name='superadmin-export-audit'),
 
-    # Hardening & User Role Management
+    # Super Admin Overview Cockpit
+    path('superadmin/overview/', SuperAdminOverviewView.as_view(), name='superadmin-overview'),
+
+    # Hardening & User Management
+    path('superadmin/users/', SuperAdminUserListCreateView.as_view(), name='superadmin-users-list-create'),
+    path('superadmin/users/<int:pk>/', SuperAdminUserDetailView.as_view(), name='superadmin-user-detail'),
+    path('superadmin/users/<int:pk>/reset-password/', SuperAdminUserResetPasswordView.as_view(), name='superadmin-user-reset-password'),
+    path('superadmin/users/<int:pk>/deactivate/', SuperAdminUserDeactivateView.as_view(), name='superadmin-user-deactivate'),
+    path('superadmin/users/<int:pk>/reactivate/', SuperAdminUserReactivateView.as_view(), name='superadmin-user-reactivate'),
     path('superadmin/users/<int:pk>/role/', SuperAdminUserRoleView.as_view(), name='superadmin-user-role'),
     path('superadmin/admins/<int:pk>/', SuperAdminDeleteAdminView.as_view(), name='superadmin-admin-delete'),
 ]

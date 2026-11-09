@@ -1,5 +1,6 @@
 import sys
 import csv
+import re
 from datetime import timedelta
 from decimal import Decimal
 from django.conf import settings
@@ -19,7 +20,8 @@ from ..models import (
     UserProfile, Restaurant, MenuItem, MenuCategory, Order, OrderEvent,
     OrderItem, Review, Notification, SupportTicket, DeliveryOffer,
     RiderProfile, CustomerProfile, AuditLog, AdminAlert, Payout,
-    PlatformSetting, Announcement, RiderLocationHistory, Coupon, Wallet
+    PlatformSetting, Announcement, RiderLocationHistory, Coupon, Wallet,
+    Address
 )
 from ..permissions import IsSuperAdmin
 from ..throttling import SuperAdminWriteThrottle
@@ -2532,3 +2534,900 @@ class SuperAdminRevealRiderPhoneView(APIView):
         phone = rider.profile.phone
         log_admin_action(request, 'RIDER_PHONE_REVEAL', 'Rider', rider.id, {}, {'phone_revealed': True}, reason)
         return Response({'rider_id': rider.id, 'phone': phone})
+
+
+def validate_password_strength(password):
+    """
+    Validate password strength:
+    Must be at least 8 characters long and contain both letters and digits.
+    """
+    if not password or len(password) < 8:
+        return False, "Password must be at least 8 characters long."
+    if not re.search(r'[A-Za-z]', password):
+        return False, "Password must contain at least one letter."
+    if not re.search(r'[0-9]', password):
+        return False, "Password must contain at least one digit."
+    return True, ""
+
+
+# =====================================================
+# UNIFIED USER MANAGEMENT (TC494 - TC506)
+# =====================================================
+
+class SuperAdminUserListCreateView(APIView):
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [SuperAdminWriteThrottle]
+
+    def get(self, request):
+        role = request.query_params.get('role')
+        user_status = request.query_params.get('status')
+        search = request.query_params.get('search')
+
+        qs = User.objects.select_related('profile', 'rider_profile').prefetch_related('owned_restaurants', 'addresses').order_by('-id')
+
+        if role and role.upper() != 'ALL':
+            role_upper = role.upper()
+            if role_upper == 'RIDER':
+                qs = qs.filter(profile__role__in=['RIDER', 'DELIVERY'])
+            else:
+                qs = qs.filter(profile__role=role_upper)
+
+        if user_status == 'active':
+            qs = qs.filter(is_active=True)
+        elif user_status == 'deactivated':
+            qs = qs.filter(is_active=False)
+
+        if search:
+            qs = qs.filter(
+                Q(username__icontains=search) |
+                Q(email__icontains=search) |
+                Q(profile__full_name__icontains=search) |
+                Q(profile__phone__icontains=search)
+            )
+
+        paginator = StandardPagination()
+        page = paginator.paginate_queryset(qs, request)
+
+        results = []
+        for u in page:
+            u_role = getattr(u, 'profile', None).role if hasattr(u, 'profile') else 'CUSTOMER'
+            user_data = {
+                'id': u.id,
+                'username': u.username,
+                'email': u.email,
+                'role': u_role,
+                'full_name': u.profile.full_name if hasattr(u, 'profile') else '',
+                'phone': u.profile.phone if hasattr(u, 'profile') else '',
+                'is_active': u.is_active,
+                'is_approved': True,
+                'must_change_password': getattr(u.profile, 'must_change_password', False) if hasattr(u, 'profile') else False,
+                'date_joined': u.date_joined,
+            }
+            if u_role == 'RESTAURANT_OWNER':
+                rest = u.owned_restaurants.first()
+                if rest:
+                    user_data['restaurant'] = {
+                        'id': rest.id,
+                        'name': rest.name,
+                        'cuisine': rest.cuisine,
+                        'address': rest.address,
+                        'is_open': rest.is_open,
+                        'is_accepting_orders': rest.is_accepting_orders,
+                        'approval_status': rest.approval_status,
+                    }
+            elif u_role in ['RIDER', 'DELIVERY']:
+                rp = getattr(u, 'rider_profile', None)
+                user_data['rider'] = {
+                    'vehicle_type': rp.vehicle_type if rp else 'Motorcycle',
+                    'vehicle_number': rp.vehicle_number if rp else '',
+                    'is_online': u.profile.is_online if hasattr(u, 'profile') else False,
+                    'lat': float(u.profile.current_lat) if hasattr(u, 'profile') and u.profile.current_lat else None,
+                    'lng': float(u.profile.current_lng) if hasattr(u, 'profile') and u.profile.current_lng else None,
+                }
+            elif u_role == 'CUSTOMER':
+                def_addr = u.addresses.filter(is_default=True).first() or u.addresses.first()
+                user_data['customer'] = {
+                    'default_address': def_addr.address_line if def_addr else '',
+                    'lat': float(def_addr.lat) if def_addr and def_addr.lat else None,
+                    'lng': float(def_addr.lng) if def_addr and def_addr.lng else None,
+                }
+            results.append(user_data)
+
+        return paginator.get_paginated_response(results)
+
+    def post(self, request):
+        data = request.data
+        username = str(data.get('username', '')).strip()
+        password = str(data.get('password', ''))
+        role = str(data.get('role', 'CUSTOMER')).upper()
+        if role == 'DELIVERY':
+            role = 'RIDER'
+
+        if not username:
+            return Response({'username': ['Username is required.']}, status=status.HTTP_400_BAD_REQUEST)
+
+        if User.objects.filter(username=username).exists():
+            return Response({'username': ['Username already taken.']}, status=status.HTTP_400_BAD_REQUEST)
+
+        valid_pw, pw_err = validate_password_strength(password)
+        if not valid_pw:
+            return Response({'password': [pw_err]}, status=status.HTTP_400_BAD_REQUEST)
+
+        valid_roles = ['CUSTOMER', 'RESTAURANT_OWNER', 'RIDER', 'SUPER_ADMIN']
+        if role not in valid_roles:
+            return Response({'role': [f'Invalid role. Choose from {", ".join(valid_roles)}.']}, status=status.HTTP_400_BAD_REQUEST)
+
+        email = data.get('email', f"{username}@foodzo.local").strip()
+        full_name = data.get('full_name') or data.get('name') or username
+        phone = data.get('phone', '')
+
+        with transaction.atomic():
+            user = User.objects.create_user(
+                username=username,
+                email=email,
+                password=password,
+                first_name=full_name[:30]
+            )
+            if role == 'SUPER_ADMIN':
+                user.is_staff = True
+                user.is_superuser = True
+                user.save()
+
+            profile, _ = UserProfile.objects.get_or_create(user=user)
+            profile.role = role
+            profile.full_name = full_name
+            profile.phone = phone
+            profile.must_change_password = True
+            profile.save()
+
+            Wallet.objects.get_or_create(user=user)
+
+            # Role-specific creation
+            extra_response_data = {}
+            if role == 'RESTAURANT_OWNER':
+                rest_name = data.get('restaurant_name') or data.get('name') or f"{full_name}'s Kitchen"
+                cuisines = data.get('cuisines') or data.get('cuisine') or 'Multi-cuisine'
+                address = data.get('address') or data.get('restaurant_address') or 'Chennai'
+                lat = Decimal(str(data.get('lat', '13.0850')))
+                lng = Decimal(str(data.get('lng', '80.2101')))
+                opening_hours = data.get('opening_hours', '09:00 - 23:00')
+                min_order = Decimal(str(data.get('min_order', data.get('min_order_amount', '100'))))
+                delivery_radius_km = Decimal(str(data.get('delivery_radius_km', '8')))
+                logo_url = data.get('logo_url', '')
+                banner_url = data.get('banner_url', '')
+
+                restaurant = Restaurant.objects.create(
+                    owner=user,
+                    name=rest_name,
+                    cuisine=cuisines,
+                    cuisines=cuisines,
+                    address=address,
+                    lat=lat,
+                    lng=lng,
+                    opening_hours=opening_hours,
+                    min_order=min_order,
+                    delivery_radius_km=delivery_radius_km,
+                    image_url=logo_url,
+                    banner_url=banner_url,
+                    is_approved=True,
+                    approval_status='APPROVED',
+                    is_open=True,
+                    is_accepting_orders=True,
+                )
+                extra_response_data['restaurant'] = {
+                    'id': restaurant.id,
+                    'name': restaurant.name,
+                    'cuisine': restaurant.cuisine,
+                    'address': restaurant.address,
+                    'lat': float(restaurant.lat),
+                    'lng': float(restaurant.lng),
+                    'delivery_radius_km': float(restaurant.delivery_radius_km),
+                    'is_approved': True,
+                }
+
+            elif role == 'RIDER':
+                v_type = data.get('vehicle_type', 'Motorcycle')
+                v_num = data.get('vehicle_number', '')
+                rider_profile, _ = RiderProfile.objects.get_or_create(
+                    user=user,
+                    defaults={
+                        'vehicle_type': v_type,
+                        'vehicle_number': v_num,
+                        'approval_status': 'APPROVED',
+                    }
+                )
+                rider_profile.vehicle_type = v_type
+                rider_profile.vehicle_number = v_num
+                rider_profile.approval_status = 'APPROVED'
+                rider_profile.save()
+
+                lat = data.get('lat')
+                lng = data.get('lng')
+                if lat is not None and lng is not None:
+                    profile.current_lat = Decimal(str(lat))
+                    profile.current_lng = Decimal(str(lng))
+                    profile.is_online = True
+                    profile.last_location_time = timezone.now()
+                    profile.save()
+                    RiderLocationHistory.objects.create(
+                        rider=user,
+                        lat=Decimal(str(lat)),
+                        lng=Decimal(str(lng)),
+                        heading=0,
+                    )
+                extra_response_data['rider'] = {
+                    'vehicle_type': v_type,
+                    'vehicle_number': v_num,
+                    'is_approved': True,
+                    'is_online': profile.is_online,
+                }
+
+            elif role == 'CUSTOMER':
+                CustomerProfile.objects.get_or_create(user=user)
+                addr_line = data.get('default_address') or data.get('address')
+                if addr_line:
+                    c_lat = Decimal(str(data.get('lat', '13.0569')))
+                    c_lng = Decimal(str(data.get('lng', '80.2425')))
+                    addr = Address.objects.create(
+                        user=user,
+                        label=data.get('address_label', 'Home'),
+                        address_line=addr_line,
+                        lat=c_lat,
+                        lng=c_lng,
+                        is_default=True
+                    )
+                    extra_response_data['customer'] = {
+                        'default_address': addr.address_line,
+                        'lat': float(addr.lat),
+                        'lng': float(addr.lng),
+                    }
+
+            log_admin_action(
+                request,
+                'USER_CREATE',
+                'User',
+                user.id,
+                {},
+                {'username': user.username, 'role': role, 'full_name': full_name},
+                data.get('reason', f"Created {role} user {username}")
+            )
+
+        resp_payload = {
+            'id': user.id,
+            'username': user.username,
+            'email': user.email,
+            'role': role,
+            'full_name': full_name,
+            'phone': phone,
+            'is_active': user.is_active,
+            'must_change_password': True,
+            'date_joined': user.date_joined,
+            **extra_response_data
+        }
+        return Response(resp_payload, status=status.HTTP_201_CREATED)
+
+
+class SuperAdminUserDetailView(APIView):
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [SuperAdminWriteThrottle]
+
+    def get(self, request, pk):
+        try:
+            u = User.objects.select_related('profile', 'rider_profile').prefetch_related('owned_restaurants', 'addresses').get(pk=pk)
+        except User.DoesNotExist:
+            return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        u_role = u.profile.role if hasattr(u, 'profile') else 'CUSTOMER'
+        data = {
+            'id': u.id,
+            'username': u.username,
+            'email': u.email,
+            'role': u_role,
+            'full_name': u.profile.full_name if hasattr(u, 'profile') else '',
+            'phone': u.profile.phone if hasattr(u, 'profile') else '',
+            'is_active': u.is_active,
+            'is_approved': True,
+            'must_change_password': getattr(u.profile, 'must_change_password', False) if hasattr(u, 'profile') else False,
+            'date_joined': u.date_joined,
+        }
+
+        if u_role == 'RESTAURANT_OWNER':
+            rest = u.owned_restaurants.first()
+            if rest:
+                data['restaurant'] = {
+                    'id': rest.id,
+                    'name': rest.name,
+                    'cuisine': rest.cuisine,
+                    'cuisines': rest.cuisines,
+                    'address': rest.address,
+                    'lat': float(rest.lat),
+                    'lng': float(rest.lng),
+                    'opening_hours': rest.opening_hours,
+                    'min_order': float(rest.min_order),
+                    'min_order_amount': float(rest.min_order),
+                    'delivery_radius_km': float(rest.delivery_radius_km),
+                    'logo_url': rest.image_url,
+                    'banner_url': rest.banner_url,
+                    'is_open': rest.is_open,
+                    'is_accepting_orders': rest.is_accepting_orders,
+                    'approval_status': rest.approval_status,
+                }
+        elif u_role in ['RIDER', 'DELIVERY']:
+            rp = getattr(u, 'rider_profile', None)
+            data['rider'] = {
+                'vehicle_type': rp.vehicle_type if rp else 'Motorcycle',
+                'vehicle_number': rp.vehicle_number if rp else '',
+                'is_online': u.profile.is_online if hasattr(u, 'profile') else False,
+                'lat': float(u.profile.current_lat) if hasattr(u, 'profile') and u.profile.current_lat else None,
+                'lng': float(u.profile.current_lng) if hasattr(u, 'profile') and u.profile.current_lng else None,
+            }
+        elif u_role == 'CUSTOMER':
+            def_addr = u.addresses.filter(is_default=True).first() or u.addresses.first()
+            data['customer'] = {
+                'default_address': def_addr.address_line if def_addr else '',
+                'lat': float(def_addr.lat) if def_addr and def_addr.lat else None,
+                'lng': float(def_addr.lng) if def_addr and def_addr.lng else None,
+            }
+
+        return Response(data)
+
+    def patch(self, request, pk):
+        try:
+            u = User.objects.select_related('profile', 'rider_profile').get(pk=pk)
+        except User.DoesNotExist:
+            return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        data = request.data
+        old_val = {'full_name': u.profile.full_name, 'phone': u.profile.phone, 'email': u.email}
+
+        if 'full_name' in data or 'name' in data:
+            name = data.get('full_name') or data.get('name')
+            u.profile.full_name = name
+            u.first_name = name[:30]
+        if 'phone' in data:
+            u.profile.phone = data['phone']
+        if 'email' in data:
+            u.email = data['email']
+
+        u.save()
+        u.profile.save()
+
+        # Update restaurant or rider if provided
+        u_role = u.profile.role
+        if u_role == 'RESTAURANT_OWNER':
+            rest = Restaurant.objects.filter(owner=u).first()
+            if rest:
+                if 'restaurant_name' in data:
+                    rest.name = data['restaurant_name']
+                if 'cuisines' in data or 'cuisine' in data:
+                    c = data.get('cuisines') or data.get('cuisine')
+                    rest.cuisine = c
+                    rest.cuisines = c
+                if 'restaurant_address' in data or 'address' in data:
+                    rest.address = data.get('restaurant_address') or data.get('address')
+                if 'lat' in data:
+                    rest.lat = Decimal(str(data['lat']))
+                if 'lng' in data:
+                    rest.lng = Decimal(str(data['lng']))
+                if 'delivery_radius_km' in data:
+                    rest.delivery_radius_km = Decimal(str(data['delivery_radius_km']))
+                if 'min_order' in data or 'min_order_amount' in data:
+                    rest.min_order = Decimal(str(data.get('min_order', data.get('min_order_amount'))))
+                if 'logo_url' in data:
+                    rest.image_url = data['logo_url']
+                if 'banner_url' in data:
+                    rest.banner_url = data['banner_url']
+                rest.save()
+
+        elif u_role in ['RIDER', 'DELIVERY']:
+            if hasattr(u, 'rider_profile'):
+                if 'vehicle_type' in data:
+                    u.rider_profile.vehicle_type = data['vehicle_type']
+                if 'vehicle_number' in data:
+                    u.rider_profile.vehicle_number = data['vehicle_number']
+                u.rider_profile.save()
+
+        new_val = {'full_name': u.profile.full_name, 'phone': u.profile.phone, 'email': u.email}
+        log_admin_action(request, 'USER_UPDATE', 'User', u.id, old_val, new_val, data.get('reason', 'Profile updated by admin'))
+        return self.get(request, pk)
+
+
+class SuperAdminUserResetPasswordView(APIView):
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [SuperAdminWriteThrottle]
+
+    def post(self, request, pk):
+        try:
+            u = User.objects.select_related('profile').get(pk=pk)
+        except User.DoesNotExist:
+            return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        new_password = request.data.get('new_password') or request.data.get('password')
+        valid_pw, pw_err = validate_password_strength(new_password)
+        if not valid_pw:
+            return Response({'password': [pw_err]}, status=status.HTTP_400_BAD_REQUEST)
+
+        u.set_password(new_password)
+        u.save()
+
+        if hasattr(u, 'profile'):
+            u.profile.must_change_password = True
+            u.profile.save()
+
+        log_admin_action(request, 'USER_RESET_PASSWORD', 'User', u.id, {}, {'password_reset': True}, request.data.get('reason', 'Password reset by admin'))
+        return Response({'detail': f'Password for user {u.username} has been reset successfully.'})
+
+
+class SuperAdminUserDeactivateView(APIView):
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [SuperAdminWriteThrottle]
+
+    def post(self, request, pk):
+        reason, err = require_reason(request)
+        if err:
+            return err
+
+        try:
+            u = User.objects.select_related('profile').get(pk=pk)
+        except User.DoesNotExist:
+            return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if hasattr(u, 'profile') and u.profile.role == 'SUPER_ADMIN':
+            active_sa_count = User.objects.filter(profile__role='SUPER_ADMIN', is_active=True).count()
+            if active_sa_count <= 1:
+                return Response({'detail': 'The last active super admin cannot be deactivated or deleted.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        u.is_active = False
+        u.save()
+
+        # If owner, pause accepting orders
+        Restaurant.objects.filter(owner=u).update(is_accepting_orders=False)
+        # If rider, set offline
+        if hasattr(u, 'profile'):
+            u.profile.is_online = False
+            u.profile.save()
+
+        log_admin_action(request, 'USER_DEACTIVATE', 'User', u.id, {'is_active': True}, {'is_active': False}, reason)
+        return Response({'detail': f'User {u.username} deactivated successfully.'})
+
+
+class SuperAdminUserReactivateView(APIView):
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [SuperAdminWriteThrottle]
+
+    def post(self, request, pk):
+        try:
+            u = User.objects.select_related('profile').get(pk=pk)
+        except User.DoesNotExist:
+            return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        u.is_active = True
+        u.save()
+
+        log_admin_action(request, 'USER_REACTIVATE', 'User', u.id, {'is_active': False}, {'is_active': True}, request.data.get('reason', 'Reactivated by admin'))
+        return Response({'detail': f'User {u.username} reactivated successfully.'})
+
+
+# =====================================================
+# UNIFIED OVERVIEW (TC512 - TC521)
+# =====================================================
+
+class SuperAdminOverviewView(APIView):
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        no_cache = request.query_params.get('no_cache') == '1' or getattr(settings, 'TESTING', False) or 'test' in sys.argv
+        cache_key = 'superadmin_overview_telemetry'
+        if not no_cache:
+            cached = cache.get(cache_key)
+            if cached:
+                return Response(cached)
+
+        now = timezone.now()
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+        # 1. Orders Today & Revenue
+        orders_today_qs = Order.objects.filter(created_at__gte=today_start)
+        orders_today_count = orders_today_qs.count()
+        revenue_today = orders_today_qs.filter(status='DELIVERED').aggregate(total=Sum('total'))['total'] or Decimal('0.00')
+
+        # 2. Active Orders
+        active_statuses = ['PLACED', 'ACCEPTED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY']
+        active_orders_qs = Order.objects.filter(
+            status__in=active_statuses
+        ).select_related('restaurant', 'delivery_partner', 'delivery_partner__profile', 'user', 'user__profile').order_by('-created_at')
+        active_orders_count = active_orders_qs.count()
+
+        # 3. Restaurants with annotations
+        restaurants_qs = Restaurant.objects.select_related('owner', 'owner__profile').annotate(
+            active_orders_count=Count('orders', filter=Q(orders__status__in=active_statuses)),
+            today_orders_count=Count('orders', filter=Q(orders__created_at__gte=today_start))
+        ).order_by('name')
+
+        open_restaurants_count = 0
+        restaurants_data = []
+        map_restaurants = []
+
+        for r in restaurants_qs:
+            # Badge computation
+            if r.approval_status != 'APPROVED' or (r.owner and not r.owner.is_active):
+                badge = 'SUSPENDED'
+            elif not r.is_open:
+                badge = 'CLOSED'
+            elif not r.is_accepting_orders:
+                badge = 'PAUSED'
+            else:
+                badge = 'OPEN'
+                open_restaurants_count += 1
+
+            r_lat = float(r.lat) if r.lat else 13.0827
+            r_lng = float(r.lng) if r.lng else 80.2707
+
+            item = {
+                'id': r.id,
+                'name': r.name,
+                'cuisine': r.cuisine,
+                'cuisines': r.cuisines or r.cuisine,
+                'address': r.address,
+                'lat': r_lat,
+                'lng': r_lng,
+                'badge': badge,
+                'status': badge,
+                'is_open': r.is_open,
+                'is_accepting_orders': r.is_accepting_orders,
+                'approval_status': r.approval_status,
+                'active_orders': r.active_orders_count,
+                'today_orders': r.today_orders_count,
+                'rating': float(r.rating) if hasattr(r, 'rating') and r.rating else 4.5,
+                'owner_name': r.owner.profile.full_name if (r.owner and hasattr(r.owner, 'profile')) else (r.owner.username if r.owner else ''),
+                'delivery_radius_km': float(r.delivery_radius_km) if r.delivery_radius_km else 8.0,
+            }
+            restaurants_data.append(item)
+            map_restaurants.append({
+                'id': r.id,
+                'name': r.name,
+                'lat': r_lat,
+                'lng': r_lng,
+                'badge': badge,
+                'address': r.address,
+            })
+
+        # 4. Riders with annotations
+        riders_qs = User.objects.filter(
+            profile__role__in=['RIDER', 'DELIVERY']
+        ).select_related('profile', 'rider_profile').annotate(
+            active_orders_count=Count('deliveries', filter=Q(deliveries__status__in=active_statuses))
+        ).order_by('username')
+
+        online_riders_count = 0
+        available_riders_count = 0
+        riders_data = []
+        map_riders = []
+
+        for rd in riders_qs:
+            prof = getattr(rd, 'profile', None)
+            rp = getattr(rd, 'rider_profile', None)
+            is_online = prof.is_online if prof else False
+
+            last_loc = prof.last_location_time if prof else None
+            seconds_ago = int((now - last_loc).total_seconds()) if last_loc else 999999
+
+            if not rd.is_active or (rp and rp.approval_status in ['SUSPENDED', 'REJECTED']):
+                badge = 'SUSPENDED'
+            elif not is_online:
+                badge = 'OFFLINE'
+            elif seconds_ago > 60:
+                badge = 'STALE'
+            elif rd.active_orders_count > 0:
+                badge = 'ONLINE-BUSY'
+            else:
+                badge = 'ONLINE-AVAILABLE'
+
+            if is_online:
+                online_riders_count += 1
+                if badge == 'ONLINE-AVAILABLE':
+                    available_riders_count += 1
+
+            rd_lat = float(prof.current_lat) if (prof and prof.current_lat) else None
+            rd_lng = float(prof.current_lng) if (prof and prof.current_lng) else None
+
+            rider_item = {
+                'id': rd.id,
+                'username': rd.username,
+                'full_name': prof.full_name if prof else rd.username,
+                'phone': mask_phone(prof.phone if prof else ''),
+                'vehicle_type': rp.vehicle_type if rp else 'Motorcycle',
+                'vehicle_number': rp.vehicle_number if rp else '',
+                'lat': rd_lat,
+                'lng': rd_lng,
+                'is_online': is_online,
+                'last_seen_seconds_ago': seconds_ago,
+                'badge': badge,
+                'status': badge,
+                'active_orders': rd.active_orders_count,
+            }
+            riders_data.append(rider_item)
+
+            if rd_lat is not None and rd_lng is not None:
+                map_riders.append({
+                    'id': rd.id,
+                    'username': rd.username,
+                    'full_name': prof.full_name if prof else rd.username,
+                    'lat': rd_lat,
+                    'lng': rd_lng,
+                    'heading': 0,
+                    'badge': badge,
+                    'is_stale': (seconds_ago > 60),
+                    'vehicle_type': rp.vehicle_type if rp else 'Motorcycle',
+                })
+
+        # 5. Pending approvals & Open alerts
+        pending_restaurants = Restaurant.objects.filter(approval_status='PENDING').count()
+        pending_riders = RiderProfile.objects.filter(approval_status='PENDING').count()
+        pending_approvals = pending_restaurants + pending_riders
+        open_alerts = AdminAlert.objects.filter(status='OPEN').count()
+
+        # 6. Live Orders with stuck detection
+        orders_data = []
+        map_routes = []
+        for o in active_orders_qs[:50]:
+            is_stuck = False
+            stuck_reason = ''
+            age_minutes = (now - o.created_at).total_seconds() / 60.0
+
+            if o.status == 'PLACED' and age_minutes > 10:
+                is_stuck = True
+                stuck_reason = 'Pending owner acceptance for > 10 min'
+            elif o.status == 'READY' and age_minutes > 15:
+                is_stuck = True
+                stuck_reason = 'Ready for pickup for > 15 min'
+            elif o.status == 'PREPARING' and age_minutes > 30:
+                is_stuck = True
+                stuck_reason = 'Preparing for > 30 min'
+
+            partner_name = ''
+            if o.delivery_partner:
+                p_prof = getattr(o.delivery_partner, 'profile', None)
+                partner_name = p_prof.full_name if p_prof else o.delivery_partner.username
+
+            orders_data.append({
+                'id': o.id,
+                'order_number': f"ORD-{o.id}",
+                'customer_name': o.user.profile.full_name if (o.user and hasattr(o.user, 'profile')) else (o.user.username if o.user else ''),
+                'restaurant_name': o.restaurant.name if o.restaurant else '',
+                'restaurant_id': o.restaurant_id,
+                'total': float(o.total),
+                'status': o.status,
+                'created_at': o.created_at,
+                'accepted_at': o.accepted_at,
+                'delivery_partner_id': o.delivery_partner_id,
+                'delivery_partner_name': partner_name,
+                'is_stuck': is_stuck,
+                'stuck_reason': stuck_reason,
+            })
+
+            if o.restaurant and o.restaurant.lat and o.restaurant.lng and o.dest_lat and o.dest_lng:
+                map_routes.append({
+                    'order_id': o.id,
+                    'status': o.status,
+                    'restaurant': {'lat': float(o.restaurant.lat), 'lng': float(o.restaurant.lng), 'name': o.restaurant.name},
+                    'customer': {'lat': float(o.dest_lat), 'lng': float(o.dest_lng), 'address': o.address},
+                    'rider_id': o.delivery_partner_id,
+                })
+
+        # 7. Sales summary (by restaurant, by rider, daily 30d)
+        by_restaurant = list(Restaurant.objects.annotate(
+            orders_count=Count('orders', filter=Q(orders__status='DELIVERED')),
+            revenue=Sum('orders__total', filter=Q(orders__status='DELIVERED'))
+        ).filter(orders_count__gt=0).values('id', 'name', 'orders_count', 'revenue')[:10])
+        for br in by_restaurant:
+            br['revenue'] = float(br['revenue'] or 0)
+
+        by_rider = list(User.objects.filter(profile__role__in=['RIDER', 'DELIVERY']).annotate(
+            deliveries_count=Count('deliveries', filter=Q(deliveries__status='DELIVERED')),
+            revenue=Sum('deliveries__total', filter=Q(deliveries__status='DELIVERED'))
+        ).filter(deliveries_count__gt=0).values('id', 'username', 'deliveries_count', 'revenue')[:10])
+        for rd in by_rider:
+            rd['revenue'] = float(rd['revenue'] or 0)
+
+        thirty_days_ago = now - timedelta(days=30)
+        delivered_30d = Order.objects.filter(status='DELIVERED', created_at__gte=thirty_days_ago).only('created_at', 'total')
+        daily_dict = {}
+        for d in range(30):
+            day_str = (now - timedelta(days=d)).strftime('%Y-%m-%d')
+            daily_dict[day_str] = {'revenue': 0.0, 'orders': 0}
+        for o in delivered_30d:
+            day_str = timezone.localtime(o.created_at).strftime('%Y-%m-%d')
+            if day_str in daily_dict:
+                daily_dict[day_str]['revenue'] += float(o.total)
+                daily_dict[day_str]['orders'] += 1
+
+        daily_list = [{'date': k, 'revenue': round(v['revenue'], 2), 'orders': v['orders']} for k, v in sorted(daily_dict.items())]
+
+        payload = {
+            'kpis': {
+                'orders_today': orders_today_count,
+                'revenue': float(revenue_today),
+                'active_orders': active_orders_count,
+                'open_restaurants': open_restaurants_count,
+                'online_riders': online_riders_count,
+                'available_riders': available_riders_count,
+                'pending_approvals': pending_approvals,
+                'open_alerts': open_alerts,
+            },
+            'restaurants': restaurants_data,
+            'riders': riders_data,
+            'map': {
+                'restaurants': map_restaurants,
+                'riders': map_riders,
+                'routes': map_routes,
+            },
+            'orders': orders_data,
+            'sales': {
+                'by_restaurant': by_restaurant,
+                'by_rider': by_rider,
+                'daily': daily_list,
+            }
+        }
+
+        cache.set(cache_key, payload, 3)
+        return Response(payload)
+
+
+class SuperAdminRecordDepositView(APIView):
+    permission_classes = [IsSuperAdmin]
+
+    def post(self, request, pk):
+        reason, err = require_reason(request)
+        if err: return err
+
+        try:
+            rider_user = User.objects.get(pk=pk, profile__role__in=['RIDER', 'DELIVERY'])
+        except User.DoesNotExist:
+            return Response({'detail': 'Rider not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        try:
+            amount = Decimal(str(request.data.get('amount', 0)))
+            if amount <= 0:
+                raise ValueError()
+        except Exception:
+            return Response({'detail': 'Valid positive deposit amount required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        reference = request.data.get('reference', f'DEP-{int(timezone.now().timestamp())}')
+        notes = request.data.get('notes', '')
+
+        from ..models import CashDeposit, RiderProfile
+        rp, _ = RiderProfile.objects.get_or_create(user=rider_user)
+        before_cash = float(rp.cash_in_hand or 0.0)
+
+        # Deduct deposit from cash in hand
+        new_cash = max(Decimal('0.00'), (rp.cash_in_hand or Decimal('0.00')) - amount)
+        rp.cash_in_hand = new_cash
+        rp.save(update_fields=['cash_in_hand'])
+
+        deposit = CashDeposit.objects.create(
+            rider=rider_user,
+            amount=amount,
+            recorded_by=request.user,
+            reference=reference,
+            notes=notes
+        )
+
+        log_admin_action(
+            request, 'RECORD_CASH_DEPOSIT', 'Rider', rider_user.id,
+            {'cash_in_hand': before_cash},
+            {'cash_in_hand': float(new_cash), 'deposit_amount': float(amount), 'reference': reference},
+            reason
+        )
+
+        Notification.objects.create(
+            user=rider_user,
+            title='Cash Deposit Recorded',
+            body=f'Admin recorded deposit of ₹{amount}. Updated cash in hand: ₹{new_cash}.'
+        )
+
+        return Response({
+            'detail': f'Cash deposit of ₹{amount} recorded for {rider_user.username}.',
+            'cash_in_hand': float(new_cash),
+            'deposit_id': deposit.id
+        })
+
+
+class SuperAdminPlatformSettingsView(APIView):
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        ps = PlatformSetting.get_settings()
+        return Response({
+            'delivery_fee_base': float(ps.delivery_fee_base),
+            'delivery_fee_per_km': float(ps.delivery_fee_per_km),
+            'delivery_fee_cap': float(ps.delivery_fee_cap),
+            'free_delivery_above': float(ps.free_delivery_above),
+            'platform_fee': float(ps.platform_fee),
+            'tax_percent': float(ps.tax_percent),
+            'rider_base_fare': float(ps.rider_base_fare),
+            'rider_rate_per_km': float(ps.rider_rate_per_km),
+            'rider_waiting_rate_per_min': float(ps.rider_waiting_rate_per_min),
+            'rider_max_waiting_pay': float(ps.rider_max_waiting_pay),
+            'rider_peak_bonus': float(ps.rider_peak_bonus),
+            'peak_bonus_enabled': bool(ps.peak_bonus_enabled),
+            'rider_rain_bonus': float(ps.rider_rain_bonus),
+            'rain_bonus_enabled': bool(ps.rain_bonus_enabled),
+            'cash_in_hand_limit': float(ps.cash_in_hand_limit),
+        })
+
+    def patch(self, request):
+        reason = request.data.get('reason', 'Platform settings update')
+        ps = PlatformSetting.get_settings()
+        before = {
+            'rain_bonus_enabled': ps.rain_bonus_enabled,
+            'peak_bonus_enabled': ps.peak_bonus_enabled,
+            'rider_base_fare': float(ps.rider_base_fare),
+        }
+
+        fields = [
+            'rain_bonus_enabled', 'peak_bonus_enabled',
+            'rider_base_fare', 'rider_rate_per_km',
+            'rider_waiting_rate_per_min', 'rider_max_waiting_pay',
+            'rider_peak_bonus', 'rider_rain_bonus', 'cash_in_hand_limit',
+            'delivery_fee_base', 'platform_fee'
+        ]
+        for f in fields:
+            if f in request.data:
+                val = request.data[f]
+                if isinstance(val, (int, float, str)) and f not in ['rain_bonus_enabled', 'peak_bonus_enabled']:
+                    setattr(ps, f, Decimal(str(val)))
+                else:
+                    setattr(ps, f, bool(val))
+
+        ps.save()
+        log_admin_action(request, 'UPDATE_SETTINGS', 'PlatformSetting', 1, before, {'updated': True}, reason)
+        return self.get(request)
+
+
+class SuperAdminIncentivePlanListCreateView(APIView):
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        from ..models import IncentivePlan
+        plans = IncentivePlan.objects.all().order_by('-created_at')
+        return Response([
+            {
+                'id': p.id,
+                'name': p.name,
+                'period': p.period,
+                'target_orders': p.target_orders,
+                'reward': float(p.reward),
+                'is_active': p.is_active,
+                'created_at': p.created_at.isoformat()
+            } for p in plans
+        ])
+
+    def post(self, request):
+        from ..models import IncentivePlan
+        name = request.data.get('name', '').strip()
+        target = int(request.data.get('target_orders', 25))
+        reward = Decimal(str(request.data.get('reward', 500.0)))
+        period = request.data.get('period', 'WEEKLY')
+
+        if not name:
+            return Response({'detail': 'Plan name is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        plan = IncentivePlan.objects.create(
+            name=name,
+            target_orders=target,
+            reward=reward,
+            period=period,
+            is_active=True
+        )
+
+        log_admin_action(request, 'CREATE_INCENTIVE_PLAN', 'IncentivePlan', plan.id, {}, {'name': name, 'reward': float(reward)}, 'Created incentive plan')
+        return Response({
+            'id': plan.id,
+            'name': plan.name,
+            'target_orders': plan.target_orders,
+            'reward': float(plan.reward),
+            'is_active': plan.is_active
+        }, status=status.HTTP_201_CREATED)
+
+

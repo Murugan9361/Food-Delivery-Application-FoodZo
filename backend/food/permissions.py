@@ -27,6 +27,19 @@ class IsDeliveryPartner(BasePermission):
 IsRider = IsDeliveryPartner
 
 
+class IsApprovedRider(BasePermission):
+    message = "Your rider account is pending approval by super admin."
+
+    def has_permission(self, request, view):
+        if not (request.user and request.user.is_authenticated and hasattr(request.user, 'profile')):
+            return False
+        if request.user.profile.role not in ['RIDER', 'DELIVERY']:
+            return False
+        if hasattr(request.user, 'rider_profile'):
+            return request.user.rider_profile.approval_status == 'APPROVED'
+        return True
+
+
 class IsRestaurantOwner(BasePermission):
     message = "Access denied. This endpoint is for restaurant owners only."
 

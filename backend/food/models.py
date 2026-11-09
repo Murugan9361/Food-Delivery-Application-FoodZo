@@ -2,6 +2,7 @@ from django.db import models
 from django.contrib.auth.models import User
 from django.utils.text import slugify
 from django.utils import timezone
+from decimal import Decimal
 import uuid
 
 
@@ -22,6 +23,7 @@ class UserProfile(models.Model):
     current_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     current_lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     last_location_time = models.DateTimeField(null=True, blank=True)
+    must_change_password = models.BooleanField(default=False)
 
     def save(self, *args, **kwargs):
         if not self.referral_code:
@@ -407,6 +409,16 @@ class Order(models.Model):
     alert_rider_arrived_restaurant = models.BooleanField(default=False)
     alert_rider_near_customer = models.BooleanField(default=False)
     alert_rider_arrived_customer = models.BooleanField(default=False)
+    delivery_step = models.CharField(max_length=30, default='ASSIGNED', blank=True)
+    reached_restaurant_at = models.DateTimeField(null=True, blank=True)
+    picked_up_at = models.DateTimeField(null=True, blank=True)
+    reached_customer_at = models.DateTimeField(null=True, blank=True)
+    handover_code = models.CharField(max_length=6, blank=True, default='')
+    order_delayed_reported = models.BooleanField(default=False)
+    customer_unreachable_count = models.PositiveSmallIntegerField(default=0)
+    customer_unreachable_at = models.DateTimeField(null=True, blank=True)
+    cod_cash_collected = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    cod_mismatch_warning = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True, db_index=True)
 
@@ -536,6 +548,18 @@ class RiderProfile(models.Model):
     vehicle_type = models.CharField(max_length=50, blank=True, default='Bike')
     vehicle_number = models.CharField(max_length=50, blank=True)
     id_proof_url = models.URLField(blank=True)
+    photo_url = models.URLField(blank=True, default='')
+    vehicle_rc_url = models.URLField(blank=True, default='')
+    vehicle_licence_url = models.URLField(blank=True, default='')
+    bank_masked = models.CharField(max_length=100, blank=True, default='')
+    emergency_contact = models.CharField(max_length=50, blank=True, default='')
+    cash_in_hand = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    availability_status = models.CharField(max_length=20, default='OFFLINE')
+    break_count_today = models.PositiveIntegerField(default=0)
+    last_break_date = models.DateField(null=True, blank=True)
+    break_start_time = models.DateTimeField(null=True, blank=True)
+    total_completed_orders = models.PositiveIntegerField(default=0)
+    acceptance_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('100.00'))
     joined_at = models.DateTimeField(auto_now_add=True)
     status_changed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='rider_status_changes')
     status_changed_at = models.DateTimeField(null=True, blank=True)
@@ -545,6 +569,22 @@ class RiderProfile(models.Model):
         indexes = [
             models.Index(fields=['approval_status']),
         ]
+
+    @property
+    def completeness_percentage(self):
+        fields = [
+            bool(self.user.get_full_name() or self.user.username),
+            bool(getattr(self.user.profile, 'phone', '')),
+            bool(self.photo_url),
+            bool(self.vehicle_type),
+            bool(self.vehicle_number),
+            bool(self.vehicle_rc_url or self.id_proof_url),
+            bool(self.vehicle_licence_url or self.id_proof_url),
+            bool(self.bank_masked),
+            bool(self.emergency_contact),
+        ]
+        completed = sum(1 for f in fields if f)
+        return int((completed / len(fields)) * 100)
 
     def __str__(self):
         return f"Rider {self.user.username} ({self.approval_status})"
@@ -676,6 +716,15 @@ class PlatformSetting(models.Model):
     default_dispatch_radius_km = models.DecimalField(max_digits=5, decimal_places=2, default=5.00)
     offer_expiry_seconds = models.PositiveIntegerField(default=30)
     auto_cancel_minutes = models.PositiveIntegerField(default=5)
+    rider_base_fare = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('25.00'))
+    rider_rate_per_km = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('8.00'))
+    rider_waiting_rate_per_min = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('1.50'))
+    rider_max_waiting_pay = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('30.00'))
+    rider_peak_bonus = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('10.00'))
+    peak_bonus_enabled = models.BooleanField(default=True)
+    rider_rain_bonus = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('15.00'))
+    rain_bonus_enabled = models.BooleanField(default=False)
+    cash_in_hand_limit = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('2000.00'))
     updated_at = models.DateTimeField(auto_now=True)
 
     @classmethod
@@ -719,4 +768,163 @@ class RiderLocationHistory(models.Model):
 
     def __str__(self):
         return f"Rider {self.rider.username} at ({self.lat}, {self.lng}) on {self.created_at}"
+
+
+class RiderShiftLog(models.Model):
+    rider = models.ForeignKey(User, on_delete=models.CASCADE, related_name='shift_logs')
+    start_time = models.DateTimeField(default=timezone.now)
+    end_time = models.DateTimeField(null=True, blank=True)
+    total_online_minutes = models.PositiveIntegerField(default=0)
+    orders_completed = models.PositiveIntegerField(default=0)
+    earnings = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+
+    class Meta:
+        ordering = ['-start_time']
+
+    def __str__(self):
+        return f"Shift for {self.rider.username} started at {self.start_time}"
+
+
+class RiderOrderStep(models.Model):
+    STEP_CHOICES = [
+        ('ASSIGNED', 'Assigned'),
+        ('REACHED_RESTAURANT', 'Reached Restaurant'),
+        ('PICKED_UP', 'Picked Up'),
+        ('REACHED_CUSTOMER', 'Reached Customer'),
+        ('DELIVERED', 'Delivered'),
+    ]
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='rider_steps')
+    rider = models.ForeignKey(User, on_delete=models.CASCADE, related_name='order_steps')
+    step = models.CharField(max_length=30, choices=STEP_CHOICES)
+    lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    accuracy = models.FloatField(default=10.0)
+    source = models.CharField(max_length=20, default='GPS')
+    timestamp = models.DateTimeField(default=timezone.now)
+    metadata = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ['timestamp']
+
+    def __str__(self):
+        return f"Step {self.step} on Order #{self.order_id} by {self.rider.username} at {self.timestamp}"
+
+
+class RiderEarning(models.Model):
+    order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name='rider_earning', null=True, blank=True)
+    rider = models.ForeignKey(User, on_delete=models.CASCADE, related_name='rider_earnings')
+    base_fare = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('25.00'))
+    distance_fare = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('0.00'))
+    waiting_pay = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('0.00'))
+    surge = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('0.00'))
+    incentive = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('0.00'))
+    peak_bonus = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('0.00'))
+    rain_bonus = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('0.00'))
+    tip = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('0.00'))
+    deduction = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('0.00'))
+    total = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('0.00'))
+    status = models.CharField(max_length=20, default='SETTLED')  # PENDING, SETTLED, PAID
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Earning ₹{self.total} for Rider {self.rider.username} (Order #{self.order_id})"
+
+
+class IncentivePlan(models.Model):
+    PERIOD_CHOICES = [
+        ('DAILY', 'Daily'),
+        ('WEEKLY', 'Weekly'),
+        ('MONTHLY', 'Monthly'),
+    ]
+    name = models.CharField(max_length=100)
+    period = models.CharField(max_length=20, choices=PERIOD_CHOICES, default='WEEKLY')
+    target_orders = models.PositiveIntegerField(default=25)
+    reward = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('500.00'))
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.name} ({self.target_orders} orders = ₹{self.reward})"
+
+
+class RiderIncentiveProgress(models.Model):
+    rider = models.ForeignKey(User, on_delete=models.CASCADE, related_name='incentive_progresses')
+    plan = models.ForeignKey(IncentivePlan, on_delete=models.CASCADE, related_name='progresses')
+    period_start = models.DateField()
+    period_end = models.DateField()
+    completed_orders = models.PositiveIntegerField(default=0)
+    is_reward_paid = models.BooleanField(default=False)
+    reward_paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        unique_together = ('rider', 'plan', 'period_start')
+
+    def __str__(self):
+        return f"{self.rider.username} on {self.plan.name}: {self.completed_orders}/{self.plan.target_orders}"
+
+
+class CashDeposit(models.Model):
+    rider = models.ForeignKey(User, on_delete=models.CASCADE, related_name='cash_deposits')
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    recorded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='recorded_deposits')
+    reference = models.CharField(max_length=100, blank=True)
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Cash Deposit ₹{self.amount} by {self.rider.username}"
+
+
+class RiderRating(models.Model):
+    order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name='rider_rating')
+    rider = models.ForeignKey(User, on_delete=models.CASCADE, related_name='ratings_received')
+    customer = models.ForeignKey(User, on_delete=models.CASCADE, related_name='ratings_given')
+    rating = models.PositiveSmallIntegerField(default=5)
+    comment = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Rating {self.rating}★ for Rider {self.rider.username} on Order #{self.order_id}"
+
+
+class SOSAlert(models.Model):
+    rider = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sos_alerts')
+    order = models.ForeignKey(Order, on_delete=models.SET_NULL, null=True, blank=True, related_name='sos_alerts')
+    lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    status = models.CharField(max_length=20, default='CRITICAL')  # CRITICAL, RESOLVED
+    alert_time = models.DateTimeField(default=timezone.now, db_index=True)
+    resolved_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='resolved_sos')
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ['-alert_time']
+
+    def __str__(self):
+        return f"SOS Alert ({self.status}) from Rider {self.rider.username} at {self.alert_time}"
+
+
+class OrderMessage(models.Model):
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='messages')
+    sender = models.ForeignKey(User, on_delete=models.CASCADE, related_name='order_messages_sent')
+    sender_role = models.CharField(max_length=20)  # RIDER, CUSTOMER
+    text = models.TextField()
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ['created_at']
+
+    def __str__(self):
+        return f"Msg on Order #{self.order_id} from {self.sender_role}: {self.text[:30]}"
+
 
