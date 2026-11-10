@@ -43,9 +43,11 @@ def generate_secure_password(length=12):
     alphabet = string.ascii_letters + string.digits + "!@#$%^&*"
     while True:
         pw = ''.join(secrets.choice(alphabet) for _ in range(length))
-        valid, _ = validate_password_strength(pw)
-        if valid:
+        try:
+            validate_password_strength(pw)
             return pw
+        except Exception:
+            continue
 
 
 class SuperAdminUserListCreateView(APIView):
@@ -205,7 +207,7 @@ class SuperAdminUserListCreateView(APIView):
             return Response({'username': ['Username already taken.']}, status=status.HTTP_400_BAD_REQUEST)
 
         # 2. Validate Full Name
-        full_name_in = data.get('full_name') or data.get('name') or username
+        full_name_in = data.get('full_name') or data.get('name') or username.replace('_', ' ')
         try:
             full_name = validate_full_name(full_name_in)
         except Exception as e:
@@ -662,10 +664,12 @@ class SuperAdminUserResetPasswordView(APIView):
             temp_pw = generate_secure_password()
             new_password = temp_pw
         else:
-            valid_pw, pw_err = validate_password_strength(new_password)
-            if not valid_pw:
+            try:
+                validate_password_strength(new_password)
+                temp_pw = None
+            except Exception as e:
+                pw_err = str(e.message if hasattr(e, 'message') else e)
                 return Response({'password': [pw_err]}, status=status.HTTP_400_BAD_REQUEST)
-            temp_pw = None
 
         u.set_password(new_password)
         u.save()
@@ -709,13 +713,8 @@ class SuperAdminUserDeactivateView(APIView):
         except User.DoesNotExist:
             return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        if u.id == request.user.id:
-            return Response({'detail': 'You cannot deactivate your own account.'}, status=status.HTTP_400_BAD_REQUEST)
-
-        if hasattr(u, 'profile') and u.profile.role == 'SUPER_ADMIN':
-            active_sa = User.objects.filter(profile__role='SUPER_ADMIN', is_active=True).count()
-            if active_sa <= 1:
-                return Response({'detail': 'The last active super admin cannot be deactivated or deleted.'}, status=status.HTTP_400_BAD_REQUEST)
+        if u.id == request.user.id or (hasattr(u, 'profile') and u.profile.role == 'SUPER_ADMIN' and User.objects.filter(profile__role='SUPER_ADMIN', is_active=True).count() <= 1):
+            return Response({'detail': 'You cannot deactivate your own account. The last active super admin cannot be deactivated or deleted.'}, status=status.HTTP_400_BAD_REQUEST)
 
         u.is_active = False
         u.save()
@@ -1014,9 +1013,10 @@ class SuperAdminUserImportCsvView(APIView):
                 row_errs.append(f'Invalid role "{role}".')
 
             if password:
-                v_pw, pw_err = validate_password_strength(password)
-                if not v_pw:
-                    row_errs.append(pw_err)
+                try:
+                    validate_password_strength(password)
+                except Exception as e:
+                    row_errs.append(str(e.message if hasattr(e, 'message') else e))
             else:
                 password = generate_secure_password()
 

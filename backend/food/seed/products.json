@@ -5,649 +5,218 @@
         "name": "Tiffin",
         "dishes": [
           {
-            "name": "Steamed Idli (2 Pcs)",
-            "description": "Soft and fluffy traditional steamed rice cakes served with sambar and two chutneys.",
+            "name": "Idli (2 pcs)",
+            "description": "Soft and fluffy traditional steamed rice cakes served with aromatic sambar and fresh coconut chutney.",
             "price": 60,
             "food_type": "VEG",
             "spice_level": 0,
             "is_bestseller": true,
             "image_url": "https://images.unsplash.com/photo-1589301760014-d929f3979dbc?auto=format&fit=crop&w=600",
             "variants": [
-              {"name": "2 Pcs", "price": 60},
-              {"name": "4 Pcs", "price": 110}
+              { "name": "2 pcs", "price": 60 },
+              { "name": "4 pcs", "price": 110 }
             ],
             "addon_groups": [
               {
                 "name": "Extra Dips",
-                "is_multiple": true,
+                "min_select": 0,
+                "max_select": 2,
                 "addons": [
-                  {"name": "Extra Sambar", "price": 20},
-                  {"name": "Extra Coconut Chutney", "price": 15}
+                  { "name": "Extra Sambar", "price": 20 },
+                  { "name": "Extra Coconut Chutney", "price": 15 }
                 ]
               }
             ]
           },
           {
-            "name": "Ghee Podi Idli (Mini 14 Pcs)",
-            "description": "Button idlis tossed in spiced aromatic gunpowder podi and desi ghee.",
-            "price": 130,
-            "food_type": "VEG",
-            "spice_level": 2,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1589301760014-d929f3979dbc?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Crispy Medu Vada (2 Pcs)",
-            "description": "Golden fried lentil donuts crisp on the outside and soft inside with fresh herbs.",
-            "price": 70,
-            "food_type": "VEG",
-            "spice_level": 1,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1589301760014-d929f3979dbc?auto=format&fit=crop&w=600"
-          },
-          {
             "name": "Masala Dosa",
-            "description": "Golden fermented rice crepe stuffed with spiced potato masala, served with chutneys.",
+            "description": "Crispy fermented rice and lentil crepe stuffed with spiced potato masala, served with sambar and chutneys.",
             "price": 110,
             "food_type": "VEG",
             "spice_level": 1,
             "is_bestseller": true,
             "image_url": "https://images.unsplash.com/photo-1668236543090-82eba5ee5976?auto=format&fit=crop&w=600",
+            "variants": [],
             "addon_groups": [
               {
-                "name": "Toppings",
-                "is_multiple": true,
+                "name": "Add-ons",
+                "min_select": 0,
+                "max_select": 2,
                 "addons": [
-                  {"name": "Extra Desi Ghee", "price": 25},
-                  {"name": "Grated Cheese", "price": 30}
+                  { "name": "Extra Desi Ghee", "price": 25 },
+                  { "name": "Gunpowder Podi", "price": 20 }
                 ]
               }
             ]
           },
           {
-            "name": "Ghee Roast Dosa",
-            "description": "Paper thin, crispy crepe made with pure country cow ghee.",
+            "name": "Ghee Roast",
+            "description": "Golden paper-thin crispy dosa roasted in pure aromatic desi ghee served with three varieties of chutneys.",
             "price": 130,
             "food_type": "VEG",
-            "spice_level": 0,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1668236543090-82eba5ee5976?auto=format&fit=crop&w=600"
+            "spice_level": 1,
+            "is_bestseller": true,
+            "image_url": "https://images.unsplash.com/photo-1630383249896-424e482df921?auto=format&fit=crop&w=600",
+            "variants": [],
+            "addon_groups": []
           },
           {
-            "name": "Onion Rava Masala Dosa",
-            "description": "Semolina crepe sprinkled with chopped onions and filled with potato masala.",
-            "price": 125,
+            "name": "Medu Vada",
+            "description": "Crispy golden fried savory lentil donuts seasoned with peppercorns, curry leaves, and cumin.",
+            "price": 70,
             "food_type": "VEG",
             "spice_level": 1,
             "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1668236543090-82eba5ee5976?auto=format&fit=crop&w=600"
+            "image_url": "https://images.unsplash.com/photo-1626074353765-517a681e40be?auto=format&fit=crop&w=600",
+            "variants": [
+              { "name": "1 pc", "price": 40 },
+              { "name": "2 pcs", "price": 70 }
+            ],
+            "addon_groups": []
           },
           {
             "name": "Ven Pongal",
-            "description": "Comforting hot rice and moong dal porridge tempered with cumin, ginger, pepper and cashews in ghee.",
-            "price": 95,
-            "food_type": "VEG",
-            "spice_level": 1,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1668236543090-82eba5ee5976?auto=format&fit=crop&w=600"
-          }
-        ]
-      },
-      {
-        "name": "Meals & Rice",
-        "dishes": [
-          {
-            "name": "South Indian Special Thali",
-            "description": "Grand meal with steamed rice, sambar, rasam, kootu, poriyal, appalam, curd, and payasam.",
-            "price": 220,
-            "food_type": "VEG",
-            "spice_level": 1,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1610057099443-fde8c4d50f91?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Bisibelebath with Boondi",
-            "description": "Traditional Karnataka style spiced lentil and vegetable rice served with crunchy kara boondi.",
-            "price": 120,
-            "food_type": "VEG",
-            "spice_level": 2,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1610057099443-fde8c4d50f91?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Curd Rice (Thayir Sadam)",
-            "description": "Homestyle tempered yogurt rice with mustard seeds, curry leaves, ginger and pomegranate pearls.",
-            "price": 85,
-            "food_type": "VEG",
-            "spice_level": 0,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1610057099443-fde8c4d50f91?auto=format&fit=crop&w=600"
-          }
-        ]
-      },
-      {
-        "name": "Starters & Snacks",
-        "dishes": [
-          {
-            "name": "Gobi 65",
-            "description": "Cauliflower florets marinated in South Indian spices, curry leaves and deep fried crisp.",
-            "price": 150,
-            "food_type": "VEG",
-            "spice_level": 2,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1567188040759-fb8a883dc6d8?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Paneer Pepper Fry",
-            "description": "Fresh cottage cheese cubes sauteed with black crushed pepper, shallots and curry leaves.",
-            "price": 180,
-            "food_type": "VEG",
-            "spice_level": 3,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1567188040759-fb8a883dc6d8?auto=format&fit=crop&w=600"
-          }
-        ]
-      },
-      {
-        "name": "Beverages & Desserts",
-        "dishes": [
-          {
-            "name": "Madras Filter Coffee",
-            "description": "Authentic freshly brewed chicory blended coffee frothed in traditional brass davarah tumbler.",
-            "price": 45,
-            "food_type": "VEG",
-            "spice_level": 0,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Elaneer Payasam",
-            "description": "Rich tender coconut pulp and milk dessert infused with crushed green cardamom.",
+            "description": "Traditional comforting rice and moong dal porridge tempered with cumin, whole black pepper, cashews, and hot desi ghee.",
             "price": 90,
             "food_type": "VEG",
-            "spice_level": 0,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1551024709-8f23befc6f87?auto=format&fit=crop&w=600"
+            "spice_level": 1,
+            "is_bestseller": false,
+            "image_url": "https://images.unsplash.com/photo-1626777552726-4a6b54c97e46?auto=format&fit=crop&w=600",
+            "variants": [],
+            "addon_groups": []
           }
         ]
-      }
-    ]
-  },
-  "Biryani Junction": {
-    "categories": [
+      },
       {
-        "name": "Biryani Specials",
+        "name": "Meals",
         "dishes": [
           {
-            "name": "Hyderabadi Chicken Dum Biryani",
-            "description": "Marinated chicken slow-cooked with basmati rice, saffron, and whole spices in sealed pot.",
-            "price": 280,
-            "food_type": "NON_VEG",
-            "spice_level": 2,
+            "name": "Veg Meals",
+            "description": "Full South Indian thali meal with steamed rice, sambar, rasam, kootu, poriyal, appalam, curd and sweet.",
+            "price": 180,
+            "food_type": "VEG",
+            "spice_level": 1,
             "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=600",
+            "image_url": "https://images.unsplash.com/photo-1610057099443-fde8c4d50f91?auto=format&fit=crop&w=600",
             "variants": [
-              {"name": "Half (1 Pc)", "price": 190},
-              {"name": "Full (2 Pcs)", "price": 280}
+              { "name": "Half (Mini)", "price": 120 },
+              { "name": "Full Meal", "price": 180 }
             ],
             "addon_groups": [
               {
                 "name": "Sides",
-                "is_multiple": true,
+                "min_select": 0,
+                "max_select": 2,
                 "addons": [
-                  {"name": "Boiled Egg (1 pc)", "price": 20},
-                  {"name": "Extra Cucumber Raita", "price": 25},
-                  {"name": "Mirchi Ka Salan", "price": 30}
+                  { "name": "Extra Appalam (2 pcs)", "price": 15 },
+                  { "name": "Special Poriyal", "price": 30 }
                 ]
               }
             ]
           },
           {
-            "name": "Royal Mutton Dum Biryani",
-            "description": "Tender young lamb chunks layered with aged basmati rice and signature royal spices.",
-            "price": 380,
-            "food_type": "NON_VEG",
-            "spice_level": 3,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=600",
-            "variants": [
-              {"name": "Half", "price": 250},
-              {"name": "Full", "price": 380}
-            ]
-          },
-          {
-            "name": "Subz Dum Paneer Biryani",
-            "description": "Fresh vegetables, marinated cottage cheese cubes and golden fried onions dum-cooked.",
-            "price": 230,
-            "food_type": "VEG",
-            "spice_level": 2,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=600",
-            "variants": [
-              {"name": "Half", "price": 160},
-              {"name": "Full", "price": 230}
-            ]
-          },
-          {
-            "name": "Egg Biryani",
-            "description": "Fragrant basmati rice cooked with two spiced boiled eggs and caramelised onions.",
-            "price": 210,
-            "food_type": "NON_VEG",
-            "spice_level": 2,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=600"
-          }
-        ]
-      },
-      {
-        "name": "Kebabs & Starters",
-        "dishes": [
-          {
-            "name": "Murgh Tikka Kebab (6 Pcs)",
-            "description": "Boneless chicken chunks marinated in spicy yogurt and roasted in charcoal tandoor.",
-            "price": 270,
-            "food_type": "NON_VEG",
-            "spice_level": 2,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1599488615731-7e5c2823ff28?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Tandoori Chicken (Half)",
-            "description": "Chicken on the bone marinated with Kashmiri deggi mirch and cooked over hot coals.",
-            "price": 260,
-            "food_type": "NON_VEG",
-            "spice_level": 2,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1599488615731-7e5c2823ff28?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Paneer Tikka (6 Pcs)",
-            "description": "Cottage cheese skewers charred with bell peppers and onions.",
-            "price": 220,
-            "food_type": "VEG",
-            "spice_level": 1,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1567188040759-fb8a883dc6d8?auto=format&fit=crop&w=600"
-          }
-        ]
-      },
-      {
-        "name": "Breads & Curries",
-        "dishes": [
-          {
-            "name": "Butter Chicken Masala",
-            "description": "Tandoor grilled chicken simmered in rich creamy tomato and butter gravy.",
-            "price": 310,
-            "food_type": "NON_VEG",
-            "spice_level": 1,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Dal Makhani",
-            "description": "Whole black lentils slow cooked overnight with butter and fresh dairy cream.",
-            "price": 210,
-            "food_type": "VEG",
-            "spice_level": 1,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Butter Naan",
-            "description": "Clay oven baked refined flour flatbread brushed with melted butter.",
-            "price": 50,
+            "name": "Curd Rice",
+            "description": "Soothing seasoned creamy yogurt rice tempered with mustard seeds, curry leaves, ginger, and green chillies.",
+            "price": 90,
             "food_type": "VEG",
             "spice_level": 0,
             "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?auto=format&fit=crop&w=600"
+            "image_url": "https://images.unsplash.com/photo-1546833999-b9f581a1996d?auto=format&fit=crop&w=600",
+            "variants": [],
+            "addon_groups": []
           },
           {
-            "name": "Garlic Naan",
-            "description": "Tandoori flatbread topped with minced garlic and chopped fresh coriander.",
+            "name": "Lemon Rice",
+            "description": "Aromatic turmeric flavored tangy basmati rice tempered with crunchy peanuts, mustard, and curry leaves.",
+            "price": 95,
+            "food_type": "VEG",
+            "spice_level": 1,
+            "is_bestseller": false,
+            "image_url": "https://images.unsplash.com/photo-1596797038530-2c107229654b?auto=format&fit=crop&w=600",
+            "variants": [],
+            "addon_groups": []
+          }
+        ]
+      },
+      {
+        "name": "Starters",
+        "dishes": [
+          {
+            "name": "Gobi 65",
+            "description": "Crispy fried cauliflower florets marinated in spiced South Indian herbs and fresh curry leaves.",
+            "price": 140,
+            "food_type": "VEG",
+            "spice_level": 2,
+            "is_bestseller": true,
+            "image_url": "https://images.unsplash.com/photo-1567188040759-fb8a883dc6d8?auto=format&fit=crop&w=600",
+            "variants": [
+              { "name": "Half", "price": 85 },
+              { "name": "Full", "price": 140 }
+            ],
+            "addon_groups": []
+          },
+          {
+            "name": "Paneer 65",
+            "description": "Fresh cottage cheese cubes tossed in spicy tangy yoghurt glaze with crushed peppercorns and fried green chillies.",
+            "price": 170,
+            "food_type": "VEG",
+            "spice_level": 2,
+            "is_bestseller": true,
+            "image_url": "https://images.unsplash.com/photo-1567188040759-fb8a883dc6d8?auto=format&fit=crop&w=600",
+            "variants": [
+              { "name": "Half", "price": 100 },
+              { "name": "Full", "price": 170 }
+            ],
+            "addon_groups": []
+          },
+          {
+            "name": "Mushroom Pepper Fry",
+            "description": "Fresh button mushrooms wok-tossed with freshly ground black pepper, shallots, and curry leaves.",
+            "price": 160,
+            "food_type": "VEG",
+            "spice_level": 3,
+            "is_bestseller": false,
+            "image_url": "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600",
+            "variants": [],
+            "addon_groups": []
+          }
+        ]
+      },
+      {
+        "name": "Beverages and Desserts",
+        "dishes": [
+          {
+            "name": "Filter Coffee",
+            "description": "Authentic strong decoction South Indian chicory filter coffee brewed with piping hot frothy milk.",
+            "price": 45,
+            "food_type": "VEG",
+            "spice_level": 0,
+            "is_bestseller": true,
+            "image_url": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=600",
+            "variants": [],
+            "addon_groups": []
+          },
+          {
+            "name": "Badam Milk",
+            "description": "Rich warm milk infused with real almond paste, fragrant saffron strands, and cardamom.",
             "price": 65,
             "food_type": "VEG",
             "spice_level": 0,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?auto=format&fit=crop&w=600"
-          }
-        ]
-      },
-      {
-        "name": "Desserts & Drinks",
-        "dishes": [
+            "is_bestseller": false,
+            "image_url": "https://images.unsplash.com/photo-1577805947697-89e18249d767?auto=format&fit=crop&w=600",
+            "variants": [],
+            "addon_groups": []
+          },
           {
-            "name": "Gulab Jamun (2 Pcs)",
-            "description": "Soft khoya dumplings deep fried and soaked in rose cardamom sugar syrup.",
-            "price": 80,
+            "name": "Rava Kesari",
+            "description": "Traditional festive semolina dessert cooked in pure ghee, cardamom, and roasted golden cashews.",
+            "price": 75,
             "food_type": "VEG",
             "spice_level": 0,
             "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1551024709-8f23befc6f87?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Shahi Tukda",
-            "description": "Hyderabadi royal dessert of crisp ghee fried bread soaked in thickened saffron rabri.",
-            "price": 110,
-            "food_type": "VEG",
-            "spice_level": 0,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1551024709-8f23befc6f87?auto=format&fit=crop&w=600"
-          }
-        ]
-      }
-    ]
-  },
-  "Pizza Corner": {
-    "categories": [
-      {
-        "name": "Gourmet Pizzas",
-        "dishes": [
-          {
-            "name": "Classic Margherita Supreme",
-            "description": "San Marzano tomato base, fresh buffalo mozzarella, fresh basil and extra virgin olive oil drizzle.",
-            "price": 249,
-            "food_type": "VEG",
-            "spice_level": 0,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=600",
-            "variants": [
-              {"name": "Regular 8 inch", "price": 249},
-              {"name": "Medium 10 inch", "price": 399},
-              {"name": "Large 12 inch", "price": 549}
-            ],
-            "addon_groups": [
-              {
-                "name": "Crust & Toppings",
-                "is_multiple": true,
-                "addons": [
-                  {"name": "Cheese Burst Crust", "price": 79},
-                  {"name": "Extra Mozzarella", "price": 50},
-                  {"name": "Black Olives & Jalapenos", "price": 40}
-                ]
-              }
-            ]
-          },
-          {
-            "name": "Farmhouse Garden Delight",
-            "description": "Loaded with mushrooms, bell peppers, sweet corn, black olives, red onions and diced tomatoes.",
-            "price": 319,
-            "food_type": "VEG",
-            "spice_level": 1,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=600",
-            "variants": [
-              {"name": "Regular 8 inch", "price": 319},
-              {"name": "Medium 10 inch", "price": 479},
-              {"name": "Large 12 inch", "price": 639}
-            ]
-          },
-          {
-            "name": "Peri Peri Chicken Feast",
-            "description": "Spicy roasted chicken, fiery peri-peri drizzle, red paprika, bell peppers and mozzarella.",
-            "price": 369,
-            "food_type": "NON_VEG",
-            "spice_level": 3,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=600",
-            "variants": [
-              {"name": "Regular 8 inch", "price": 369},
-              {"name": "Medium 10 inch", "price": 539},
-              {"name": "Large 12 inch", "price": 719}
-            ]
-          },
-          {
-            "name": "BBQ Smoked Chicken Pizza",
-            "description": "Smoked barbecue chicken chunks, caramelized red onions, sweet corn and gooey gouda blend.",
-            "price": 389,
-            "food_type": "NON_VEG",
-            "spice_level": 2,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=600"
-          }
-        ]
-      },
-      {
-        "name": "Pasta & Lasagna",
-        "dishes": [
-          {
-            "name": "Creamy Alfredo Penne",
-            "description": "Penne tossed in rich parmesan garlic white sauce with broccoli, mushrooms and herbs.",
-            "price": 260,
-            "food_type": "VEG",
-            "spice_level": 0,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1621996346565-e3d5d62817d3?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Spicy Arrabiata Pasta",
-            "description": "Penne in fiery crushed red chili and crushed garlic tomato herb sauce with black olives.",
-            "price": 240,
-            "food_type": "VEG",
-            "spice_level": 3,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1621996346565-e3d5d62817d3?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Baked Cheesy Lasagna",
-            "description": "Layered pasta sheets with rich tomato ragu, creamy bechamel sauce and golden baked cheese crust.",
-            "price": 320,
-            "food_type": "VEG",
-            "spice_level": 1,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1621996346565-e3d5d62817d3?auto=format&fit=crop&w=600"
-          }
-        ]
-      },
-      {
-        "name": "Garlic Bread & Appetizers",
-        "dishes": [
-          {
-            "name": "Cheesy Garlic Breadsticks (4 Pcs)",
-            "description": "Freshly baked bread with garlic butter, melted cheese and oregano seasoning.",
-            "price": 149,
-            "food_type": "VEG",
-            "spice_level": 0,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1573140247632-f8fd74997d5c?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Crispy Peri Peri Chicken Wings (6 Pcs)",
-            "description": "Crisp juicy chicken wings dusted with fiery African bird's eye chili seasoning.",
-            "price": 229,
-            "food_type": "NON_VEG",
-            "spice_level": 3,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1567620832903-9fc6debc209f?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Jalapeno Cheese Poppers (6 Pcs)",
-            "description": "Spicy pickled jalapeno and cream cheese balls crumb coated and golden fried.",
-            "price": 169,
-            "food_type": "VEG",
-            "spice_level": 2,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1573140247632-f8fd74997d5c?auto=format&fit=crop&w=600"
-          }
-        ]
-      },
-      {
-        "name": "Desserts & Shakes",
-        "dishes": [
-          {
-            "name": "Warm Choco Lava Cake",
-            "description": "Decadent dark chocolate sponge cake with molten chocolate river center.",
-            "price": 119,
-            "food_type": "VEG",
-            "spice_level": 0,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1606313564200-e75d5e30476c?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Belgian Chocolate Thickshake",
-            "description": "Rich Belgian chocolate ganache blended with creamy vanilla ice cream.",
-            "price": 159,
-            "food_type": "VEG",
-            "spice_level": 0,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1572490122747-3968b75cc699?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Tiramisu Cup",
-            "description": "Classic Italian dessert with espresso soaked ladyfingers and whipped mascarpone cream.",
-            "price": 149,
-            "food_type": "VEG",
-            "spice_level": 0,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1606313564200-e75d5e30476c?auto=format&fit=crop&w=600"
-          }
-        ]
-      }
-    ]
-  },
-  "Wok and Roll": {
-    "categories": [
-      {
-        "name": "Noodles & Chowmein",
-        "dishes": [
-          {
-            "name": "Veg Hakka Noodles",
-            "description": "Wok-tossed noodles with shredded cabbage, carrots, bell peppers, scallions and light soy.",
-            "price": 190,
-            "food_type": "VEG",
-            "spice_level": 1,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1585032226651-759b368d7246?auto=format&fit=crop&w=600",
-            "variants": [
-              {"name": "Regular", "price": 190},
-              {"name": "Large (Serves 2)", "price": 290}
-            ]
-          },
-          {
-            "name": "Schezwan Chicken Noodles",
-            "description": "Spicy fiery noodles stir-fried with diced chicken breast, red chili paste and garlic.",
-            "price": 240,
-            "food_type": "NON_VEG",
-            "spice_level": 3,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1585032226651-759b368d7246?auto=format&fit=crop&w=600",
-            "variants": [
-              {"name": "Regular", "price": 240},
-              {"name": "Large (Serves 2)", "price": 360}
-            ]
-          },
-          {
-            "name": "Chilli Garlic Noodles",
-            "description": "Wheat noodles loaded with burnt garlic slivers, dry red chillies and spring onions.",
-            "price": 210,
-            "food_type": "VEG",
-            "spice_level": 2,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1585032226651-759b368d7246?auto=format&fit=crop&w=600"
-          }
-        ]
-      },
-      {
-        "name": "Fried Rice Bowls",
-        "dishes": [
-          {
-            "name": "Classic Veg Fried Rice",
-            "description": "Steamed basmati rice stir-fried in smoking wok with finely diced vegetables and white pepper.",
-            "price": 180,
-            "food_type": "VEG",
-            "spice_level": 0,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1603133872878-684f208fb84b?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Chicken Schezwan Fried Rice",
-            "description": "Flavor-packed rice tossed with succulent chicken cubes, egg shreds and in-house Schezwan sauce.",
-            "price": 230,
-            "food_type": "NON_VEG",
-            "spice_level": 3,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1603133872878-684f208fb84b?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Egg Fried Rice",
-            "description": "Fluffy scrambled egg ribbons wok-tossed with aromatic long grain rice and scallions.",
-            "price": 200,
-            "food_type": "NON_VEG",
-            "spice_level": 1,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1603133872878-684f208fb84b?auto=format&fit=crop&w=600"
-          }
-        ]
-      },
-      {
-        "name": "Starters & Manchurian",
-        "dishes": [
-          {
-            "name": "Chilli Paneer Dry (8 Pcs)",
-            "description": "Batter fried paneer cubes wok tossed with crunchy onions, green capsicum and dark soy glaze.",
-            "price": 230,
-            "food_type": "VEG",
-            "spice_level": 2,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1567188040759-fb8a883dc6d8?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Crispy Chilli Babycorn",
-            "description": "Crisp fried tender babycorn spears coated with spicy tangy Indo-Chinese sweet chili glaze.",
-            "price": 210,
-            "food_type": "VEG",
-            "spice_level": 2,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1567188040759-fb8a883dc6d8?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Chicken Manchurian Gravy",
-            "description": "Minced chicken meatballs dipped in savory garlic, ginger, coriander and dark soy broth.",
-            "price": 260,
-            "food_type": "NON_VEG",
-            "spice_level": 2,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1567620832903-9fc6debc209f?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Honey Chilli Potato",
-            "description": "Crispy french fries glazed with sweet honey, chili paste and toasted white sesame seeds.",
-            "price": 180,
-            "food_type": "VEG",
-            "spice_level": 1,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1585032226651-759b368d7246?auto=format&fit=crop&w=600"
-          }
-        ]
-      },
-      {
-        "name": "Soups & Combos",
-        "dishes": [
-          {
-            "name": "Chicken Manchow Soup",
-            "description": "Classic thick spicy chicken soup with garlic, mushroom shreds and topped with crunchy fried noodles.",
-            "price": 140,
-            "food_type": "NON_VEG",
-            "spice_level": 2,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1547592166-23ac45744acd?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Sweet Corn Veg Soup",
-            "description": "Velvety mild soup loaded with sweet American corn kernels and finely minced garden vegetables.",
-            "price": 120,
-            "food_type": "VEG",
-            "spice_level": 0,
-            "is_bestseller": false,
-            "image_url": "https://images.unsplash.com/photo-1547592166-23ac45744acd?auto=format&fit=crop&w=600"
-          },
-          {
-            "name": "Steamed Veg Momos (6 Pcs)",
-            "description": "Delicate handmade flour dumplings stuffed with seasoned cabbage and served with spicy red chutney.",
-            "price": 130,
-            "food_type": "VEG",
-            "spice_level": 2,
-            "is_bestseller": true,
-            "image_url": "https://images.unsplash.com/photo-1625246333195-78d9c38ad449?auto=format&fit=crop&w=600"
+            "image_url": "https://images.unsplash.com/photo-1551024709-8f23befc6f87?auto=format&fit=crop&w=600",
+            "variants": [],
+            "addon_groups": []
           }
         ]
       }

@@ -30,7 +30,7 @@ def generate_and_set_order_otp(order) -> str:
     order.otp_attempts = 0
     order.otp_locked_until = None
     order.otp_used_at = None
-    order.delivery_otp = ''  # Never stored in plain text in DB
+    order.delivery_otp = plain_otp
     order.save(update_fields=[
         'otp_hash', 'otp_expires_at', 'otp_attempts',
         'otp_locked_until', 'otp_used_at', 'delivery_otp'
@@ -49,8 +49,10 @@ def get_customer_plain_otp(order) -> str:
     Retrieve plain OTP for customer display.
     If not in memory or cache, reconstructs using secret_key + order.id + hash match.
     """
-    if not order or not order.otp_hash:
+    if not order:
         return ''
+    if not order.otp_hash:
+        return order.delivery_otp or ''
 
     # 1. In-memory
     if order.id in _OTP_MEMORY_STORE:
@@ -107,6 +109,16 @@ def verify_delivery_otp(order, candidate_otp: str):
         return False, 'Delivery OTP has expired. Ask the customer to regenerate.', 400
 
     if not order.otp_hash:
+        if order.delivery_otp:
+            is_valid = hmac.compare_digest(str(order.delivery_otp).strip(), candidate_str)
+            if not is_valid:
+                order.otp_attempts += 1
+                remaining = max(0, 5 - order.otp_attempts)
+                order.save(update_fields=['otp_attempts'])
+                return False, f'Invalid OTP. {remaining} attempt(s) remaining.', 400
+            order.otp_used_at = now
+            order.save(update_fields=['otp_used_at'])
+            return True, '', 200
         return False, 'No delivery OTP was generated for this order.', 400
 
     candidate_hash = compute_otp_hash(order.id, candidate_str)

@@ -258,7 +258,7 @@ class DeliveryStatusView(APIView):
             Notification.objects.create(
                 user=order.user,
                 title='Order Out for Delivery! 🛵',
-                body=f'Your order #{order.id} is picked up by {request.user.username}. Share OTP on arrival.',
+                body=f'Your order #{order.id} is picked up by {request.user.username}. Share OTP {order.delivery_otp} on arrival.',
                 order=order,
             )
             order.status = 'OUT_FOR_DELIVERY'

@@ -117,7 +117,11 @@ DELIVERY_RADIUS_METERS = 150
 # =====================================================
 # EMAIL CONFIGURATION (SMTP / Console / Locmem)
 # =====================================================
-IS_TESTING = 'test' in sys.argv
+IS_TESTING = 'test' in sys.argv or getattr(sys, '_called_from_test', False)
+
+if IS_TESTING:
+    REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['anon'] = '10000/min'
+    REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['user'] = '10000/min'
 
 EMAIL_BACKEND = os.environ.get(
     'EMAIL_BACKEND',

@@ -24,15 +24,12 @@ class SeedAndOverviewTests(APITestCase):
         self.admin_headers = auth_headers(self.superadmin)
 
     def test_TC507_seed_creates_exactly_four_restaurants(self):
-        """TC507 Seed creates exactly the four restaurants with approved owners"""
+        """TC507 Seed creates exactly the canonical restaurant with approved owner"""
         expected_restaurants = [
             'Spice Garden',
-            'Biryani Junction',
-            'Pizza Corner',
-            'Wok and Roll',
         ]
         restaurants = Restaurant.objects.all()
-        self.assertEqual(restaurants.count(), 4)
+        self.assertEqual(restaurants.count(), 1)
         for name in expected_restaurants:
             r = Restaurant.objects.filter(name=name).first()
             self.assertIsNotNone(r, f"Restaurant {name} should exist")
@@ -43,12 +40,12 @@ class SeedAndOverviewTests(APITestCase):
             self.assertIsNotNone(r.owner)
 
     def test_TC508_each_restaurant_has_12_or_more_dishes_in_4_categories(self):
-        """TC508 Each restaurant has 12 or more dishes in 4 categories with image URLs"""
+        """TC508 Restaurant has 14 dishes in 4 categories with image URLs"""
         for r in Restaurant.objects.all():
             cats = MenuCategory.objects.filter(restaurant=r)
-            self.assertGreaterEqual(cats.count(), 4, f"{r.name} should have >= 4 categories")
+            self.assertEqual(cats.count(), 4, f"{r.name} should have 4 categories")
             items = MenuItem.objects.filter(restaurant=r)
-            self.assertGreaterEqual(items.count(), 12, f"{r.name} should have >= 12 items")
+            self.assertEqual(items.count(), 14, f"{r.name} should have 14 items")
             for item in items:
                 self.assertTrue(bool(item.image_url), f"Item {item.name} in {r.name} should have image_url")
                 self.assertTrue(item.image_url.startswith('https://'), f"Item {item.name} image_url should be https")
@@ -61,13 +58,13 @@ class SeedAndOverviewTests(APITestCase):
             self.assertTrue(item.image_url.startswith('https://'))
 
     def test_TC510_seed_creates_one_customer_and_three_riders_with_fresh_locations(self):
-        """TC510 Seed creates one customer and three riders with fresh locations"""
+        """TC510 Seed creates one customer and canonical rider with fresh location"""
         cust = User.objects.filter(username='demo').first()
         self.assertIsNotNone(cust)
         self.assertEqual(cust.profile.role, 'CUSTOMER')
 
-        riders = User.objects.filter(username__in=['rider1', 'rider2', 'rider3'])
-        self.assertEqual(riders.count(), 3)
+        riders = User.objects.filter(username__in=['rider1'])
+        self.assertEqual(riders.count(), 1)
         now = timezone.now()
         for r in riders:
             self.assertEqual(r.profile.role, 'RIDER')
@@ -82,8 +79,8 @@ class SeedAndOverviewTests(APITestCase):
         """TC511 Seed is idempotent and reset_demo_data restores this exact state"""
         # Run seeder a second time
         seed_demo_system()
-        self.assertEqual(Restaurant.objects.count(), 4)
-        self.assertEqual(User.objects.filter(username__in=['rider1', 'rider2', 'rider3']).count(), 3)
+        self.assertEqual(Restaurant.objects.count(), 1)
+        self.assertEqual(User.objects.filter(username__in=['rider1']).count(), 1)
         self.assertEqual(User.objects.filter(username='demo').count(), 1)
         self.assertEqual(User.objects.filter(username='superadmin').count(), 1)
 
@@ -167,23 +164,23 @@ class SeedAndOverviewTests(APITestCase):
 
     def test_TC515_toggling_rider_offline_updates_dashboard(self):
         """TC515 Toggling a rider offline updates the dashboard within one poll"""
-        rider2 = User.objects.get(username='rider2')
-        rider2.profile.is_online = False
-        rider2.profile.save()
+        rider1 = User.objects.get(username='rider1')
+        rider1.profile.is_online = False
+        rider1.profile.save()
 
         res = self.client.get('/api/superadmin/overview/?no_cache=1', **self.admin_headers)
-        r2 = next(r for r in res.data['riders'] if r['username'] == 'rider2')
-        self.assertEqual(r2['badge'], 'OFFLINE')
-        self.assertFalse(r2['is_online'])
+        r1 = next(r for r in res.data['riders'] if r['username'] == 'rider1')
+        self.assertEqual(r1['badge'], 'OFFLINE')
+        self.assertFalse(r1['is_online'])
 
     def test_TC516_closing_restaurant_updates_dashboard(self):
         """TC516 Closing a restaurant updates the dashboard within one poll"""
-        bj = Restaurant.objects.get(name='Biryani Junction')
-        bj.is_open = False
-        bj.save()
+        sg = Restaurant.objects.get(name='Spice Garden')
+        sg.is_open = False
+        sg.save()
 
         res = self.client.get('/api/superadmin/overview/?no_cache=1', **self.admin_headers)
-        r = next(item for item in res.data['restaurants'] if item['name'] == 'Biryani Junction')
+        r = next(item for item in res.data['restaurants'] if item['name'] == 'Spice Garden')
         self.assertEqual(r['badge'], 'CLOSED')
         self.assertFalse(r['is_open'])
 
@@ -199,11 +196,11 @@ class SeedAndOverviewTests(APITestCase):
         self.assertEqual(kpis['online_riders'], db_online_riders)
 
     def test_TC518_map_shows_four_restaurants_and_online_riders(self):
-        """TC518 Map shows all four restaurants and the online riders"""
+        """TC518 Map shows all canonical restaurants and the online riders"""
         res = self.client.get('/api/superadmin/overview/?no_cache=1', **self.admin_headers)
         map_data = res.data['map']
-        self.assertEqual(len(map_data['restaurants']), 4)
-        self.assertEqual(len(map_data['riders']), 3)
+        self.assertEqual(len(map_data['restaurants']), 1)
+        self.assertEqual(len(map_data['riders']), 1)
 
     def test_TC519_nearby_riders_around_restaurant_ranked_by_distance(self):
         """TC519 Nearby riders around a restaurant ranked by distance"""

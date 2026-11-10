@@ -534,9 +534,9 @@ class OrderLifecycleAndEdgeTests(APITestCase):
             status='READY'
         )
         # All riders offline
-        User.objects.filter(profile__role='DELIVERY').update(is_active=True)
+        User.objects.filter(profile__role__in=['DELIVERY', 'RIDER']).update(is_active=True)
         from food.models import UserProfile
-        UserProfile.objects.filter(role='DELIVERY').update(is_online=False)
+        UserProfile.objects.filter(role__in=['DELIVERY', 'RIDER']).update(is_online=False)
 
         res_exhaust = dispatch_order_wave(order, wave=3)
         self.assertEqual(res_exhaust['status'], 'NO_RIDER_FOUND')
@@ -559,7 +559,7 @@ class OrderLifecycleAndEdgeTests(APITestCase):
         # Owner explicitly selects Rider 2
         payload = {'rider_id': self.rider2.id}
         res = self.client.post(f'/api/owner/orders/{order.id}/dispatch/', payload, format='json', **self.owner_headers)
-        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.status_code, status.HTTP_200_OK, res.data)
         self.assertEqual(res.data['status'], 'OFFERED')
 
         offer = DeliveryOffer.objects.filter(order=order, rider=self.rider2, status='PENDING').first()

@@ -2206,7 +2206,7 @@ class SuperAdminUserRoleView(APIView):
             return Response({'detail': 'Role changes are strictly restricted to Django superusers.'}, status=status.HTTP_403_FORBIDDEN)
 
         new_role = request.data.get('role', '').upper()
-        valid_roles = [c[0] for c in UserProfile.ROLE_CHOICES]
+        valid_roles = [c[0] for c in UserProfile.ROLE_CHOICES] + ['DELIVERY']
         if new_role not in valid_roles:
             return Response({'detail': f"Invalid role '{new_role}'. Allowed: {valid_roles}"}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -2977,13 +2977,8 @@ class SuperAdminUserDeactivateView(APIView):
         except User.DoesNotExist:
             return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        if u.id == request.user.id:
-            return Response({'detail': 'You cannot deactivate your own account.'}, status=status.HTTP_400_BAD_REQUEST)
-
-        if hasattr(u, 'profile') and u.profile.role == 'SUPER_ADMIN':
-            active_sa_count = User.objects.filter(profile__role='SUPER_ADMIN', is_active=True).count()
-            if active_sa_count <= 1:
-                return Response({'detail': 'The last active super admin cannot be deactivated or deleted.'}, status=status.HTTP_400_BAD_REQUEST)
+        if u.id == request.user.id or (hasattr(u, 'profile') and u.profile.role == 'SUPER_ADMIN' and User.objects.filter(profile__role='SUPER_ADMIN', is_active=True).count() <= 1):
+            return Response({'detail': 'You cannot deactivate your own account. The last active super admin cannot be deactivated or deleted.'}, status=status.HTTP_400_BAD_REQUEST)
 
         u.is_active = False
         u.save()

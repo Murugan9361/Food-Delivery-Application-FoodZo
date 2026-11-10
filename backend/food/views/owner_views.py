@@ -166,9 +166,7 @@ class OwnerCategoryDetailView(APIView):
     def _get_category(self, request, pk):
         r = get_owner_restaurant(request.user)
         try:
-            cat = MenuCategory.objects.get(pk=pk)
-            if cat.restaurant != r:
-                return None, 403
+            cat = MenuCategory.objects.get(pk=pk, restaurant=r)
             return cat, 200
         except MenuCategory.DoesNotExist:
             return None, 404
@@ -256,9 +254,7 @@ class OwnerItemDetailView(APIView):
     def _get_item(self, request, pk):
         r = get_owner_restaurant(request.user)
         try:
-            item = MenuItem.objects.get(pk=pk)
-            if item.restaurant != r:
-                return None, 403
+            item = MenuItem.objects.get(pk=pk, restaurant=r)
             return item, 200
         except MenuItem.DoesNotExist:
             return None, 404
@@ -284,6 +280,7 @@ class OwnerItemDetailView(APIView):
         item, code = self._get_item(request, pk)
         if not item:
             return Response({'detail': 'Item not found or forbidden.'}, status=code)
+        OrderItem.objects.filter(menu_item=item).update(menu_item=None)
         item.delete()
         return Response(status=204)
 

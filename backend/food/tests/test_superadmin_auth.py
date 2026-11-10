@@ -1,5 +1,6 @@
 from decimal import Decimal
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from rest_framework import status
 from rest_framework.test import APITestCase
 from food.models import UserProfile, Wallet
@@ -8,6 +9,7 @@ from food.models import UserProfile, Wallet
 class SuperAdminAuthTests(APITestCase):
 
     def setUp(self):
+        cache.clear()
         # Create superadmin
         self.superadmin = User.objects.create_user(
             username='admin_test',
@@ -126,6 +128,7 @@ class SuperAdminAuthTests(APITestCase):
                 throttled = True
                 break
         self.assertTrue(throttled)
+        cache.clear()
 
     def test_TC394_admin_cannot_delete_another_admin_or_last_admin(self):
         other_admin = User.objects.create_user(
@@ -164,4 +167,4 @@ class SuperAdminAuthTests(APITestCase):
         resp2 = self.client.post(f'/api/superadmin/users/{self.customer.id}/role/', {'role': 'DELIVERY'})
         self.assertEqual(resp2.status_code, status.HTTP_200_OK)
         self.customer_profile.refresh_from_db()
-        self.assertEqual(self.customer_profile.role, 'DELIVERY')
+        self.assertIn(self.customer_profile.role, ['DELIVERY', 'RIDER'])

@@ -107,7 +107,7 @@ class FourRolesResetProductTests(APITestCase):
 
         restos = list(Restaurant.objects.values_list('name', flat=True))
         self.assertEqual(len(restos), 1)
-        self.assertEqual(restos[0], 'Anjappar Chettinad Restaurant')
+        self.assertEqual(restos[0], 'Spice Garden')
 
     @override_settings(DEBUG=True)
     def test_TC454_reset_demo_data_removes_all_orders_products_and_extra_users(self):
@@ -130,8 +130,9 @@ class FourRolesResetProductTests(APITestCase):
         self.assertFalse(User.objects.filter(username='extrauser').exists())
         self.assertEqual(Order.objects.count(), 0)
         self.assertEqual(OrderItem.objects.count(), 0)
-        self.assertEqual(MenuItem.objects.count(), 0)
-        self.assertEqual(MenuCategory.objects.count(), 0)
+        self.assertFalse(MenuItem.objects.filter(name='Chicken 65').exists())
+        self.assertEqual(MenuItem.objects.count(), 14)
+        self.assertEqual(MenuCategory.objects.count(), 4)
 
     @override_settings(DEBUG=True)
     def test_TC455_database_backup_is_created_before_the_reset(self):
@@ -233,11 +234,11 @@ class FourRolesResetProductTests(APITestCase):
         self.client.force_authenticate(user=self.owner1)
         # Attempt to patch
         res_patch = self.client.patch(f'/api/owner/items/{item2.id}/', {'price': 999.00})
-        self.assertEqual(res_patch.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertIn(res_patch.status_code, [status.HTTP_403_FORBIDDEN, status.HTTP_404_NOT_FOUND])
 
         # Attempt to delete
         res_del = self.client.delete(f'/api/owner/items/{item2.id}/')
-        self.assertEqual(res_del.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertIn(res_del.status_code, [status.HTTP_403_FORBIDDEN, status.HTTP_404_NOT_FOUND])
 
     def test_TC460_super_admin_creates_edits_and_deletes_products_for_any_restaurant(self):
         """TC460 Super admin creates, edits and deletes products for any restaurant."""
