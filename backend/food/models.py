@@ -6,6 +6,59 @@ from decimal import Decimal
 import uuid
 
 
+class SoftDeleteQuerySet(models.QuerySet):
+    def delete(self):
+        return self.update(is_deleted=True, deleted_at=timezone.now())
+
+    def hard_delete(self):
+        return super().delete()
+
+    def active(self):
+        return self.filter(is_deleted=False)
+
+    def deleted(self):
+        return self.filter(is_deleted=True)
+
+
+class SoftDeleteManager(models.Manager):
+    def get_queryset(self):
+        return SoftDeleteQuerySet(self.model, using=self._db).filter(is_deleted=False)
+
+    def all_with_deleted(self):
+        return SoftDeleteQuerySet(self.model, using=self._db)
+
+    def deleted_only(self):
+        return SoftDeleteQuerySet(self.model, using=self._db).filter(is_deleted=True)
+
+
+class SoftDeleteModel(models.Model):
+    is_deleted = models.BooleanField(default=False, db_index=True)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    deleted_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='%(app_label)s_%(class)s_deleted_set'
+    )
+
+    objects = SoftDeleteManager()
+    all_objects = models.Manager()
+
+    class Meta:
+        abstract = True
+
+    def delete(self, using=None, keep_parents=False, deleted_by=None):
+        self.is_deleted = True
+        self.deleted_at = timezone.now()
+        if deleted_by:
+            self.deleted_by = deleted_by
+        self.save(update_fields=['is_deleted', 'deleted_at', 'deleted_by'])
+
+    def restore(self):
+        self.is_deleted = False
+        self.deleted_at = None
+        self.deleted_by = None
+        self.save(update_fields=['is_deleted', 'deleted_at', 'deleted_by'])
+
+
 class UserProfile(models.Model):
     ROLE_CHOICES = [
         ('CUSTOMER', 'Customer'),
@@ -25,6 +78,25 @@ class UserProfile(models.Model):
     last_location_time = models.DateTimeField(null=True, blank=True)
     must_change_password = models.BooleanField(default=False)
 
+    # Email OTP & Verification
+    is_email_verified = models.BooleanField(default=False)
+    email_otp_hash = models.CharField(max_length=128, blank=True)
+    email_otp_expires_at = models.DateTimeField(null=True, blank=True)
+    email_otp_attempts = models.IntegerField(default=0)
+    email_otp_locked_until = models.DateTimeField(null=True, blank=True)
+    email_otp_last_sent_at = models.DateTimeField(null=True, blank=True)
+    email_notifications_enabled = models.BooleanField(default=True)
+
+    # Extended registration fields
+    date_of_birth = models.DateField(null=True, blank=True)
+    fssai_number = models.CharField(max_length=14, blank=True)
+    gstin_number = models.CharField(max_length=15, blank=True)
+
+    # Soft delete
+    is_deleted = models.BooleanField(default=False, db_index=True)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    deleted_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='deleted_user_profiles')
+
     def save(self, *args, **kwargs):
         if not self.referral_code:
             self.referral_code = uuid.uuid4().hex[:8].upper()
@@ -36,7 +108,7 @@ class UserProfile(models.Model):
         return f"{self.user.username} ({self.role})"
 
 
-class Restaurant(models.Model):
+class Restaurant(SoftDeleteModel):
     owner = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='owned_restaurants')
     name = models.CharField(max_length=200)
     slug = models.SlugField(unique=True, blank=True)
@@ -164,7 +236,7 @@ class MenuCategory(models.Model):
         return f"{self.restaurant.name} / {self.name}"
 
 
-class MenuItem(models.Model):
+class MenuItem(SoftDeleteModel):
     FOOD_TYPE_CHOICES = [
         ('VEG', 'Veg'),
         ('NON_VEG', 'Non-Veg'),
@@ -224,7 +296,7 @@ class Addon(models.Model):
         return f"{self.group.name} / {self.name}"
 
 
-class Coupon(models.Model):
+class Coupon(SoftDeleteModel):
     DISCOUNT_TYPES = [
         ('PERCENT', 'Percent'),
         ('FLAT', 'Flat'),
@@ -324,6 +396,9 @@ class WalletTransaction(models.Model):
     class Meta:
         ordering = ['-created_at']
 
+    def delete(self, *args, **kwargs):
+        raise PermissionError("Wallet transactions cannot be deleted.")
+
     def __str__(self):
         return f"{self.type} ₹{self.amount} - {self.description}"
 
@@ -419,6 +494,7 @@ class Order(models.Model):
     customer_unreachable_at = models.DateTimeField(null=True, blank=True)
     cod_cash_collected = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     cod_mismatch_warning = models.BooleanField(default=False)
+    internal_notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True, db_index=True)
 
@@ -427,6 +503,9 @@ class Order(models.Model):
             models.Index(fields=['user']),
             models.Index(fields=['delivery_partner']),
         ]
+
+    def delete(self, *args, **kwargs):
+        raise PermissionError("Order records are financial and audit-critical and cannot be deleted.")
 
     def __str__(self):
         return f"Order #{self.id} by {self.user.username}"
@@ -461,7 +540,7 @@ class OrderEvent(models.Model):
         return f"Order #{self.order_id} -> {self.status}"
 
 
-class Review(models.Model):
+class Review(SoftDeleteModel):
     order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name='review')
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='reviews')
     restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, related_name='reviews', db_index=True)
@@ -469,6 +548,7 @@ class Review(models.Model):
     rider_rating = models.PositiveSmallIntegerField(null=True, blank=True)
     comment = models.TextField(blank=True)
     owner_reply = models.TextField(blank=True)
+    platform_reply = models.TextField(blank=True)
     replied_at = models.DateTimeField(null=True, blank=True)
     is_hidden = models.BooleanField(default=False, db_index=True)
     hidden_reason = models.TextField(blank=True)
@@ -829,6 +909,9 @@ class RiderEarning(models.Model):
     class Meta:
         ordering = ['-created_at']
 
+    def delete(self, *args, **kwargs):
+        raise PermissionError("Rider earnings are financial records and cannot be deleted.")
+
     def __str__(self):
         return f"Earning ₹{self.total} for Rider {self.rider.username} (Order #{self.order_id})"
 
@@ -876,6 +959,9 @@ class CashDeposit(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+
+    def delete(self, *args, **kwargs):
+        raise PermissionError("Cash deposits are financial records and cannot be deleted.")
 
     def __str__(self):
         return f"Cash Deposit ₹{self.amount} by {self.rider.username}"
@@ -926,5 +1012,86 @@ class OrderMessage(models.Model):
 
     def __str__(self):
         return f"Msg on Order #{self.order_id} from {self.sender_role}: {self.text[:30]}"
+
+
+# =====================================================
+# NEW MODELS: EmailLog, Banner, EmailTemplate, DisposableDomain, ReservedUsername
+# =====================================================
+
+class EmailLog(models.Model):
+    STATUS_CHOICES = [
+        ('QUEUED', 'Queued'),
+        ('SENT', 'Sent'),
+        ('FAILED', 'Failed'),
+    ]
+    to_email = models.EmailField(db_index=True)
+    template = models.CharField(max_length=100, db_index=True)
+    subject = models.CharField(max_length=255)
+    body_text = models.TextField(blank=True)
+    body_html = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='QUEUED', db_index=True)
+    attempts = models.IntegerField(default=0)
+    error_message = models.TextField(blank=True)
+    related_order = models.ForeignKey(Order, on_delete=models.SET_NULL, null=True, blank=True, related_name='email_logs')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.template} -> {self.to_email} ({self.status})"
+
+
+class Banner(SoftDeleteModel):
+    title = models.CharField(max_length=150)
+    image_url = models.URLField(max_length=500)
+    target_url = models.CharField(max_length=255, blank=True)
+    is_active = models.BooleanField(default=True, db_index=True)
+    display_order = models.IntegerField(default=0)
+    start_date = models.DateTimeField(null=True, blank=True)
+    end_date = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['display_order', '-created_at']
+
+    def __str__(self):
+        return self.title
+
+
+class EmailTemplate(models.Model):
+    template_key = models.CharField(max_length=100, unique=True)
+    name = models.CharField(max_length=150)
+    subject = models.CharField(max_length=255)
+    body_html = models.TextField()
+    body_text = models.TextField(blank=True)
+    available_variables = models.JSONField(default=list, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.name} ({self.template_key})"
+
+
+class DisposableDomain(models.Model):
+    domain = models.CharField(max_length=255, unique=True)
+    reason = models.CharField(max_length=255, blank=True, default='Disposable email provider')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.domain
+
+
+class ReservedUsername(models.Model):
+    username = models.CharField(max_length=100, unique=True)
+    reason = models.CharField(max_length=255, blank=True, default='System reserved')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.username
+
 
 

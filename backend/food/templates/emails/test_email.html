@@ -1,0 +1,17 @@
+{% extends "emails/base_email.html" %}
+
+{% block content %}
+<h2 style="color: #0B2A5B; margin-top: 0;">FoodZo SMTP Test Delivery ✅</h2>
+<p>Hello <strong>Super Administrator</strong>,</p>
+<p>This is a test notification confirming that the FoodZo SMTP email delivery subsystem is operating correctly.</p>
+
+<div class="alert-box">
+  <strong>SMTP Configuration Status:</strong> Connected and verified.<br>
+  <strong>Host:</strong> {{ host }}<br>
+  <strong>Port:</strong> {{ port }}<br>
+  <strong>Encryption:</strong> {{ encryption }}<br>
+  <strong>Sent At:</strong> {{ timestamp }}
+</div>
+
+<p>You can monitor all outgoing platform messages from the Super Admin Email Logs panel.</p>
+{% endblock %}

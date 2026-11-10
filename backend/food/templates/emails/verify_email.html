@@ -1,0 +1,18 @@
+{% extends "emails/base_email.html" %}
+
+{% block content %}
+<h2 style="color: #0B2A5B; margin-top: 0;">Verify Your Email Address</h2>
+<p>Hello <strong>{{ user.username }}</strong>,</p>
+<p>Thank you for registering with FoodZo! To complete your registration and activate your account, please use the following 6-digit One-Time Password (OTP):</p>
+
+<div style="text-align: center;">
+  <div class="otp-badge">{{ otp }}</div>
+</div>
+
+<div class="alert-box">
+  <strong>Security Notice:</strong> This OTP is valid for <strong>10 minutes</strong>. Never share this code with anyone. FoodZo employees will never ask for your OTP.
+</div>
+
+<p>If you did not initiate this request, you can safely ignore this email.</p>
+<p style="margin-top: 24px;">Warm regards,<br><strong>Team FoodZo</strong></p>
+{% endblock %}

@@ -8,7 +8,7 @@ export default function BottomNav() {
   const { user } = useAuth();
   const { itemCount } = useCart();
 
-  if (user?.role === 'DELIVERY' || user?.role === 'RESTAURANT_OWNER') return null;
+  if (user?.role === 'DELIVERY' || user?.role === 'RIDER' || user?.role === 'RESTAURANT_OWNER' || user?.role === 'SUPER_ADMIN') return null;
 
   const navItems = [
     { to: '/', label: 'Home', icon: Home },

@@ -49,6 +49,9 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
     } catch {}
   };
 
+  const isCustomerOrGuest = !user || user.role === 'CUSTOMER';
+  const isRider = user?.role === 'RIDER' || user?.role === 'DELIVERY';
+
   const handleLogout = () => {
     logout();
     setProfileOpen(false);
@@ -115,7 +118,7 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
           </Link>
 
           {/* Location Pill */}
-          {user?.role !== 'DELIVERY' && user?.role !== 'RESTAURANT_OWNER' && (
+          {isCustomerOrGuest && (
             <button
               type="button"
               onClick={onOpenAddressModal}
@@ -177,7 +180,7 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
           )}
 
           {/* Desktop Search */}
-          {user?.role !== 'DELIVERY' && user?.role !== 'RESTAURANT_OWNER' && (
+          {isCustomerOrGuest && (
             <Link
               to="/search"
               style={{
@@ -199,7 +202,7 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
           )}
 
           {/* Offers Link */}
-          {user?.role !== 'DELIVERY' && user?.role !== 'RESTAURANT_OWNER' && (
+          {isCustomerOrGuest && (
             <Link
               to="/offers"
               style={{
@@ -274,7 +277,7 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
           />
 
           {/* Cart Icon with Animated Badge */}
-          {user?.role !== 'DELIVERY' && user?.role !== 'RESTAURANT_OWNER' && (
+          {isCustomerOrGuest && (
             <Link
               to="/cart"
               style={{
@@ -465,7 +468,7 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
                       </Link>
                     )}
 
-                    {user.role === 'DELIVERY' && (
+                    {isRider && (
                       <Link
                         to="/delivery"
                         onClick={() => setProfileOpen(false)}
@@ -475,11 +478,33 @@ export default function Header({ userAddress = 'Chennai, TN', onOpenAddressModal
                           gap: '10px',
                           padding: '10px 12px',
                           borderRadius: 'var(--radius-sm)',
-                          color: 'var(--ink)',
+                          color: 'var(--primary)',
+                          fontWeight: 700,
                           fontSize: '0.88rem',
+                          backgroundColor: 'rgba(255,107,53,0.08)',
                         }}
                       >
-                        Delivery Dashboard
+                        <Bike size={16} /> Rider Dashboard
+                      </Link>
+                    )}
+
+                    {user.role === 'SUPER_ADMIN' && (
+                      <Link
+                        to="/superadmin"
+                        onClick={() => setProfileOpen(false)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '10px',
+                          padding: '10px 12px',
+                          borderRadius: 'var(--radius-sm)',
+                          color: '#0B2A5B',
+                          fontWeight: 700,
+                          fontSize: '0.88rem',
+                          backgroundColor: 'rgba(11,42,91,0.08)',
+                        }}
+                      >
+                        <Shield size={16} /> Super Admin Panel
                       </Link>
                     )}
 

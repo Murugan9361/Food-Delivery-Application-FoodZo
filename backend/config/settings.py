@@ -1,3 +1,5 @@
+import os
+import sys
 from pathlib import Path
 from datetime import timedelta
 
@@ -95,6 +97,11 @@ REST_FRAMEWORK = {
         'anon': '60/min',
         'user': '200/min',
         'location': '12/min',
+        'registration': '5/hour',
+        'otp_resend': '5/hour',
+        'availability_check': '60/min',
+        'admin_write': '60/min',
+        'test_email': '5/hour',
     },
 }
 
@@ -104,3 +111,30 @@ SIMPLE_JWT = {
 }
 
 DELIVERY_RADIUS_METERS = 150
+
+# =====================================================
+# EMAIL CONFIGURATION (SMTP / Console / Locmem)
+# =====================================================
+IS_TESTING = 'test' in sys.argv
+
+EMAIL_BACKEND = os.environ.get(
+    'EMAIL_BACKEND',
+    'django.core.mail.backends.locmem.EmailBackend' if IS_TESTING
+    else 'django.core.mail.backends.console.EmailBackend' if DEBUG
+    else 'django.core.mail.backends.smtp.EmailBackend'
+)
+EMAIL_HOST = os.environ.get('EMAIL_HOST', 'localhost')
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT', 587 if os.environ.get('EMAIL_USE_TLS') else 25))
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'False').lower() in ('true', '1', 't')
+EMAIL_USE_SSL = os.environ.get('EMAIL_USE_SSL', 'False').lower() in ('true', '1', 't')
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'FoodZo <noreply@foodzo.com>')
+EMAIL_TIMEOUT = int(os.environ.get('EMAIL_TIMEOUT', 10))
+SITE_URL = os.environ.get('SITE_URL', 'http://localhost:5173')
+
+# Startup validation & warning for production SMTP
+if not DEBUG and not IS_TESTING and 'smtp' in EMAIL_BACKEND.lower():
+    if not EMAIL_HOST or not EMAIL_HOST_USER or not EMAIL_HOST_PASSWORD:
+        print("[WARNING] SMTP email is enabled but EMAIL_HOST or credentials are empty. Outgoing emails will fail.")
+

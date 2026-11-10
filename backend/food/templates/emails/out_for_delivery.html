@@ -1,0 +1,26 @@
+{% extends "emails/base_email.html" %}
+
+{% block content %}
+<h2 style="color: #0B2A5B; margin-top: 0;">🚀 Your Order is Out for Delivery!</h2>
+<p>Hello <strong>{{ user.username }}</strong>,</p>
+<p>Great news! Your order <strong>#{{ order.id }}</strong> from <strong>{{ order.restaurant.name }}</strong> has been picked up by your delivery partner and is speeding towards your doorstep.</p>
+
+<div style="background-color: #f0f7ff; border: 2px dashed #0B2A5B; border-radius: 8px; padding: 18px; text-align: center; margin: 20px 0;">
+  <div style="font-size: 13px; font-weight: 700; color: #0B2A5B; text-transform: uppercase; letter-spacing: 1px;">Customer Delivery Verification OTP</div>
+  <div class="otp-badge" style="margin: 10px 0;">{{ delivery_otp }}</div>
+  <div style="font-size: 13px; color: #475569;">Share this 4-digit code with your rider <strong>only</strong> after receiving your food package.</div>
+</div>
+
+<div style="background-color: #f8fafc; border-radius: 8px; padding: 16px; margin: 16px 0;">
+  <h4 style="margin: 0 0 8px; color: #0B2A5B;">Delivery Details:</h4>
+  <div><strong>Delivery Partner:</strong> {{ order.delivery_partner.username|default:"Assigned Captain" }}</div>
+  {% if order.delivery_partner.rider_profile.vehicle_number %}
+    <div><strong>Vehicle:</strong> {{ order.delivery_partner.rider_profile.vehicle_type }} ({{ order.delivery_partner.rider_profile.vehicle_number }})</div>
+  {% endif %}
+  <div><strong>Delivery Address:</strong> {{ order.address }}</div>
+</div>
+
+<p style="text-align: center; margin-top: 24px;">
+  <a href="{{ site_url }}/track/{{ order.id }}" class="btn">Track Live on Map</a>
+</p>
+{% endblock %}

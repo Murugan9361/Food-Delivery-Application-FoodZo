@@ -26,6 +26,7 @@ from ..serializers import (
 )
 from ..permissions import IsCustomer
 from ..utils import validate_coordinates, haversine
+from ..email_service import send_email_async
 
 
 class SearchThrottle(UserRateThrottle):
@@ -803,6 +804,17 @@ class OrderCreateView(APIView):
                 body=f'Your order #{order.id} from {restaurant.name} has been placed. Total: ₹{total}.',
                 order=order,
             )
+
+            # Send order confirmation email
+            if request.user.email:
+                send_email_async(
+                    to_email=request.user.email,
+                    template_name='order_placed',
+                    subject=f'Order Confirmed! FoodZo #{order.id}',
+                    context={'user': request.user, 'order': order},
+                    user=request.user,
+                    order=order,
+                )
 
         full_order = Order.objects.select_related(
             'restaurant', 'delivery_partner'

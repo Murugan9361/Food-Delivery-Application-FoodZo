@@ -23,7 +23,7 @@ def make_user(username, role='CUSTOMER', password='testpass123', is_online=True)
     user.save()
     UserProfile.objects.update_or_create(
         user=user,
-        defaults={'role': role, 'is_online': is_online, 'phone': '9876543210'}
+        defaults={'role': role, 'is_online': is_online, 'phone': '9876543210', 'is_email_verified': True}
     )
     return user
 

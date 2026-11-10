@@ -27,6 +27,7 @@ from ..rider_services import (
     calculate_rider_earning_components, record_rider_delivery_completion
 )
 from ..alert_engine import create_alert_if_not_exists
+from ..email_service import send_email_async
 
 
 class RiderActionThrottle(UserRateThrottle):
@@ -696,7 +697,7 @@ class RiderPickedUpView(APIView):
         if order.delivery_step not in ['REACHED_RESTAURANT', 'ASSIGNED']:
             return Response({'detail': f'Cannot pick up from step {order.delivery_step}.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        order_id_check = request.data.get('order_id_check')
+        order_id_check = request.data.get('order_id_check') or request.data.get('order_id')
         item_count = request.data.get('item_count')
 
         # TC555 & TC556: Picked up needs order id and item count; wrong order id rejected
@@ -707,8 +708,24 @@ class RiderPickedUpView(APIView):
         order.status = 'OUT_FOR_DELIVERY'
         order.delivery_step = 'PICKED_UP'
         order.picked_up_at = now
-        generate_and_set_order_otp(order)
+        plain_delivery_otp = generate_and_set_order_otp(order)
         order.save()
+
+        # Email customer with OTP
+        if order.user and order.user.email:
+            send_email_async(
+                to_email=order.user.email,
+                template_name='out_for_delivery',
+                subject=f'Your FoodZo Order #{order.id} is Out for Delivery! 🛵',
+                context={
+                    'user': order.user,
+                    'order': order,
+                    'delivery_otp': plain_delivery_otp,
+                },
+                user=order.user,
+                is_security=True,
+                order=order,
+            )
 
         RiderOrderStep.objects.create(
             order=order,
@@ -922,6 +939,16 @@ class RiderDeliverView(APIView):
             body=f'Order #{order.id} delivered. Please rate your delivery partner!',
             order=order
         )
+
+        if order.user and order.user.email:
+            send_email_async(
+                to_email=order.user.email,
+                template_name='order_delivered',
+                subject=f'Your FoodZo Order #{order.id} has been Delivered! 🍽️',
+                context={'user': order.user, 'order': order},
+                user=order.user,
+                order=order,
+            )
 
         return Response({
             'status': 'DELIVERED',

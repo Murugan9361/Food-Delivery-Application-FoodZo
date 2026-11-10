@@ -1,0 +1,28 @@
+{% extends "emails/base_email.html" %}
+
+{% block content %}
+<h2 style="color: #0B2A5B; margin-top: 0;">Order Confirmed! 🎉</h2>
+<p>Hello <strong>{{ user.username }}</strong>,</p>
+<p>Thank you for ordering with FoodZo! We have received your order <strong>#{{ order.id }}</strong> from <strong>{{ order.restaurant.name }}</strong>.</p>
+
+<div style="background-color: #f8fafc; border-radius: 8px; padding: 16px; margin: 16px 0;">
+  <h4 style="margin: 0 0 10px; color: #0B2A5B;">Order Summary:</h4>
+  {% for item in order.items.all %}
+    <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 14px;">
+      <span>{{ item.quantity }}x {{ item.item_name }}</span>
+      <span style="font-weight: 700;">₹{{ item.price }}</span>
+    </div>
+  {% endfor %}
+  <div style="border-top: 1px solid #e2e8f0; margin-top: 10px; padding-top: 10px; display: flex; justify-content: space-between; font-size: 16px; font-weight: 800; color: #0B2A5B;">
+    <span>Total Amount:</span>
+    <span>₹{{ order.total_amount }}</span>
+  </div>
+  <div style="font-size: 13px; color: #64748b; margin-top: 4px;">
+    Payment Method: <strong>{{ order.payment_method }}</strong> ({{ order.payment_status }})
+  </div>
+</div>
+
+<p style="text-align: center; margin-top: 24px;">
+  <a href="{{ site_url }}/track/{{ order.id }}" class="btn">View Live Status</a>
+</p>
+{% endblock %}

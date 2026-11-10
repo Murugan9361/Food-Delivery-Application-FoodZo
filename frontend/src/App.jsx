@@ -61,9 +61,9 @@ function MainLayout() {
 
   useEffect(() => {
     // Only check saved addresses if user is authenticated and on customer route
-    if (location.pathname.startsWith('/owner')) return;
+    if (location.pathname.startsWith('/owner') || location.pathname.startsWith('/superadmin') || location.pathname.startsWith('/delivery')) return;
     const token = localStorage.getItem('access');
-    if (!user || !token) {
+    if (!user || !token || user.role !== 'CUSTOMER') {
       setUserLocationText('T. Nagar, Chennai');
       return;
     }
@@ -130,7 +130,7 @@ function MainLayout() {
   }
 
   // Full-screen dedicated layout for Delivery Partner / Rider Portal (removes customer header/container margins)
-  if (location.pathname.startsWith('/delivery')) {
+  if (location.pathname.startsWith('/delivery') || location.pathname.startsWith('/rider')) {
     return (
       <div style={{ minHeight: '100vh', width: '100%' }}>
         <Suspense fallback={<PageLoader />}>
@@ -151,11 +151,40 @@ function MainLayout() {
                 </ProtectedRoute>
               }
             />
+            <Route
+              path="/rider/*"
+              element={
+                <ProtectedRoute role="DELIVERY">
+                  <DeliveryDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/rider"
+              element={
+                <ProtectedRoute role="DELIVERY">
+                  <DeliveryDashboard />
+                </ProtectedRoute>
+              }
+            />
           </Routes>
         </Suspense>
         <Toast />
       </div>
     );
+  }
+
+  // Automatic portal redirection when non-customer roles navigate to root or profile
+  if (user && (location.pathname === '/' || location.pathname === '/profile')) {
+    if (user.role === 'SUPER_ADMIN') {
+      return <Navigate to="/superadmin" replace />;
+    }
+    if (user.role === 'RESTAURANT_OWNER') {
+      return <Navigate to="/owner" replace />;
+    }
+    if (user.role === 'RIDER' || user.role === 'DELIVERY') {
+      return <Navigate to="/delivery" replace />;
+    }
   }
 
   return (
@@ -202,15 +231,11 @@ function MainLayout() {
               <ProtectedRoute role="CUSTOMER"><Wallet /></ProtectedRoute>
             } />
 
-            {/* Delivery Partner Protected Route */}
-            <Route path="/delivery" element={
-              <ProtectedRoute role="DELIVERY"><DeliveryDashboard /></ProtectedRoute>
-            } />
-
-            {/* Restaurant Owner Protected Route */}
-            <Route path="/owner/*" element={
-              <ProtectedRoute role="RESTAURANT_OWNER"><OwnerPortal /></ProtectedRoute>
-            } />
+            {/* Redirections for Portal Routes if hit inside main layout */}
+            <Route path="/delivery/*" element={<Navigate to="/delivery" replace />} />
+            <Route path="/delivery" element={<Navigate to="/delivery" replace />} />
+            <Route path="/owner/*" element={<Navigate to="/owner" replace />} />
+            <Route path="/superadmin/*" element={<Navigate to="/superadmin" replace />} />
 
             {/* Development Diagnostics */}
             {import.meta.env.DEV && (

@@ -21,8 +21,9 @@ from ..models import (
     OrderItem, Review, Notification, SupportTicket, DeliveryOffer,
     RiderProfile, CustomerProfile, AuditLog, AdminAlert, Payout,
     PlatformSetting, Announcement, RiderLocationHistory, Coupon, Wallet,
-    Address
+    WalletTransaction, Address, EmailLog, Banner, EmailTemplate, DisposableDomain, ReservedUsername
 )
+from ..email_service import send_email_async
 from ..permissions import IsSuperAdmin
 from ..throttling import SuperAdminWriteThrottle
 from ..audit import log_admin_action
@@ -1516,6 +1517,8 @@ class SuperAdminCustomerBlockView(APIView):
         cp.is_blocked = True
         cp.blocked_reason = reason
         cp.save()
+        u.is_active = False
+        u.save(update_fields=['is_active'])
 
         log_admin_action(request, 'CUSTOMER_BLOCK', 'Customer', u.id, before, {'is_blocked': True}, reason)
         return Response({'detail': f"Customer '{u.username}' has been blocked.", 'is_blocked': True})
@@ -1536,6 +1539,8 @@ class SuperAdminCustomerUnblockView(APIView):
         cp.is_blocked = False
         cp.blocked_reason = ''
         cp.save()
+        u.is_active = True
+        u.save(update_fields=['is_active'])
 
         log_admin_action(request, 'CUSTOMER_UNBLOCK', 'Customer', u.id, before, {'is_blocked': False}, 'Unblocked')
         return Response({'detail': f"Customer '{u.username}' has been unblocked.", 'is_blocked': False})
@@ -2972,6 +2977,9 @@ class SuperAdminUserDeactivateView(APIView):
         except User.DoesNotExist:
             return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
 
+        if u.id == request.user.id:
+            return Response({'detail': 'You cannot deactivate your own account.'}, status=status.HTTP_400_BAD_REQUEST)
+
         if hasattr(u, 'profile') and u.profile.role == 'SUPER_ADMIN':
             active_sa_count = User.objects.filter(profile__role='SUPER_ADMIN', is_active=True).count()
             if active_sa_count <= 1:
@@ -3429,5 +3437,468 @@ class SuperAdminIncentivePlanListCreateView(APIView):
             'reward': float(plan.reward),
             'is_active': plan.is_active
         }, status=status.HTTP_201_CREATED)
+
+
+# =====================================================
+# SUPER ADMIN EMAIL SUBSYSTEM & TEST DISPATCH
+# =====================================================
+
+class SuperAdminSendTestEmailView(APIView):
+    """POST /api/superadmin/send-test-email/"""
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [SuperAdminWriteThrottle]
+
+    def post(self, request):
+        recipient = request.data.get('email', '').strip() or request.user.email
+        if not recipient:
+            return Response({'detail': 'Recipient email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        backend_name = getattr(settings, 'EMAIL_BACKEND', 'smtp')
+        host_name = getattr(settings, 'EMAIL_HOST', 'localhost')
+        port_num = getattr(settings, 'EMAIL_PORT', 587)
+        tls_flag = getattr(settings, 'EMAIL_USE_TLS', True)
+
+        try:
+            log_entry = send_email_async(
+                to_email=recipient,
+                template_name='test_email',
+                subject='FoodZo SMTP Test Delivery ✅',
+                context={
+                    'host': host_name,
+                    'port': port_num,
+                    'encryption': 'TLS' if tls_flag else 'None',
+                    'timestamp': timezone.now().strftime('%Y-%m-%d %H:%M:%S UTC'),
+                },
+                user=request.user,
+                is_security=True,
+                sync=True,
+            )
+            log_admin_action(request, 'SEND_TEST_EMAIL', 'EmailLog', log_entry.id if log_entry else '0', {}, {'to': recipient}, 'Dispatched SMTP test email')
+            return Response({
+                'detail': f'Test email dispatched to {recipient}.',
+                'status': log_entry.status if log_entry else 'SENT',
+                'backend': backend_name,
+            })
+        except Exception as exc:
+            return Response({'detail': f'SMTP test failed: {str(exc)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class SuperAdminEmailLogsView(APIView):
+    """GET /api/superadmin/email-logs/"""
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        qs = EmailLog.objects.all().order_by('-created_at')
+        status_filter = request.query_params.get('status')
+        template_filter = request.query_params.get('template')
+        search = request.query_params.get('search')
+
+        if status_filter:
+            qs = qs.filter(status=status_filter.upper())
+        if template_filter:
+            qs = qs.filter(template__icontains=template_filter)
+        if search:
+            qs = qs.filter(Q(to_email__icontains=search) | Q(subject__icontains=search))
+
+        paginator = PageNumberPagination()
+        paginator.page_size = 20
+        page = paginator.paginate_queryset(qs, request)
+
+        data = [{
+            'id': e.id,
+            'to_email': e.to_email,
+            'template': e.template,
+            'subject': e.subject,
+            'status': e.status,
+            'attempts': e.attempts,
+            'error_message': e.error_message,
+            'related_order_id': e.related_order_id,
+            'created_at': e.created_at.isoformat() if e.created_at else None,
+            'sent_at': e.sent_at.isoformat() if e.sent_at else None,
+        } for e in page]
+
+        return paginator.get_paginated_response(data)
+
+
+class SuperAdminEmailLogResendView(APIView):
+    """POST /api/superadmin/email-logs/<id>/resend/"""
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [SuperAdminWriteThrottle]
+
+    def post(self, request, pk):
+        try:
+            entry = EmailLog.objects.get(pk=pk)
+        except EmailLog.DoesNotExist:
+            return Response({'detail': 'Email log not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        from ..email_service import _deliver_email_log
+        _deliver_email_log(entry.id)
+        entry.refresh_from_db()
+
+        log_admin_action(request, 'RESEND_EMAIL', 'EmailLog', entry.id, {'old_status': 'FAILED'}, {'new_status': entry.status}, 'Resent email from log')
+        return Response({
+            'detail': f'Email re-dispatched. Current status: {entry.status}',
+            'status': entry.status,
+            'attempts': entry.attempts,
+        })
+
+
+class SuperAdminEmailTemplateListView(APIView):
+    """GET, POST /api/superadmin/email-templates/"""
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        templates = EmailTemplate.objects.all().order_by('name')
+        return Response([{
+            'id': t.id,
+            'template_key': t.template_key,
+            'name': t.name,
+            'subject': t.subject,
+            'body_html': t.body_html,
+            'available_variables': t.available_variables,
+            'is_active': t.is_active,
+            'updated_at': t.updated_at.isoformat() if t.updated_at else None,
+        } for t in templates])
+
+    def post(self, request):
+        key = request.data.get('template_key', '').strip()
+        name = request.data.get('name', '').strip()
+        subject = request.data.get('subject', '').strip()
+        body_html = request.data.get('body_html', '')
+
+        if not key or not name or not subject:
+            return Response({'detail': 'template_key, name, and subject are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        tmpl, created = EmailTemplate.objects.update_or_create(
+            template_key=key,
+            defaults={
+                'name': name,
+                'subject': subject,
+                'body_html': body_html,
+                'is_active': request.data.get('is_active', True)
+            }
+        )
+        return Response({'id': tmpl.id, 'template_key': tmpl.template_key, 'name': tmpl.name}, status=status.HTTP_201_CREATED)
+
+
+class SuperAdminEmailTemplateDetailView(APIView):
+    """GET, PATCH, DELETE /api/superadmin/email-templates/<key>/"""
+    permission_classes = [IsSuperAdmin]
+
+    def patch(self, request, key):
+        tmpl = EmailTemplate.objects.filter(template_key=key).first()
+        if not tmpl:
+            return Response({'detail': 'Template not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        for field in ['name', 'subject', 'body_html', 'is_active']:
+            if field in request.data:
+                setattr(tmpl, field, request.data[field])
+        tmpl.save()
+        return Response({'detail': 'Template updated successfully.'})
+
+
+# =====================================================
+# BANNERS CRUD
+# =====================================================
+
+class SuperAdminBannerListCreateView(APIView):
+    """GET, POST /api/superadmin/banners/"""
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        banners = Banner.all_objects.filter(is_deleted=False).order_by('display_order', '-created_at')
+        return Response([{
+            'id': b.id,
+            'title': b.title,
+            'image_url': b.image_url,
+            'target_url': b.target_url,
+            'is_active': b.is_active,
+            'display_order': b.display_order,
+            'created_at': b.created_at.isoformat() if b.created_at else None,
+        } for b in banners])
+
+    def post(self, request):
+        title = request.data.get('title', '').strip()
+        image_url = request.data.get('image_url', '').strip()
+        if not title or not image_url:
+            return Response({'detail': 'Title and image URL are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        banner = Banner.objects.create(
+            title=title,
+            image_url=image_url,
+            target_url=request.data.get('target_url', ''),
+            is_active=request.data.get('is_active', True),
+            display_order=int(request.data.get('display_order', 0))
+        )
+        log_admin_action(request, 'CREATE_BANNER', 'Banner', banner.id, {}, {'title': title}, 'Created platform banner')
+        return Response({'id': banner.id, 'title': banner.title}, status=status.HTTP_201_CREATED)
+
+
+class SuperAdminBannerDetailView(APIView):
+    """PATCH, DELETE /api/superadmin/banners/<id>/"""
+    permission_classes = [IsSuperAdmin]
+
+    def patch(self, request, pk):
+        banner = Banner.all_objects.filter(pk=pk, is_deleted=False).first()
+        if not banner:
+            return Response({'detail': 'Banner not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        for field in ['title', 'image_url', 'target_url', 'is_active', 'display_order']:
+            if field in request.data:
+                setattr(banner, field, request.data[field])
+        banner.save()
+        return Response({'detail': 'Banner updated successfully.'})
+
+    def delete(self, request, pk):
+        banner = Banner.all_objects.filter(pk=pk, is_deleted=False).first()
+        if not banner:
+            return Response({'detail': 'Banner not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        banner.delete(deleted_by=request.user)
+        log_admin_action(request, 'SOFT_DELETE_BANNER', 'Banner', pk, {'is_deleted': False}, {'is_deleted': True}, 'Soft deleted banner')
+        return Response({'detail': f'Banner #{pk} soft-deleted.'})
+
+
+# =====================================================
+# DISPOSABLE DOMAINS & RESERVED USERNAMES CRUD
+# =====================================================
+
+class SuperAdminDisposableDomainView(APIView):
+    """GET, POST /api/superadmin/disposable-domains/"""
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        domains = DisposableDomain.objects.all().order_by('domain')
+        return Response([{
+            'id': d.id,
+            'domain': d.domain,
+            'reason': d.reason,
+            'created_at': d.created_at.isoformat() if d.created_at else None,
+        } for d in domains])
+
+    def post(self, request):
+        domain = request.data.get('domain', '').strip().lower()
+        if not domain or '.' not in domain:
+            return Response({'detail': 'Valid domain name is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        obj, created = DisposableDomain.objects.get_or_create(
+            domain=domain,
+            defaults={'reason': request.data.get('reason', 'Blocked temporary domain')}
+        )
+        return Response({'id': obj.id, 'domain': obj.domain, 'created': created}, status=status.HTTP_201_CREATED)
+
+    def delete(self, request, pk):
+        DisposableDomain.objects.filter(pk=pk).delete()
+        return Response({'detail': 'Domain removed from blocklist.'})
+
+
+class SuperAdminReservedUsernameView(APIView):
+    """GET, POST /api/superadmin/reserved-usernames/"""
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        unames = ReservedUsername.objects.all().order_by('username')
+        return Response([{
+            'id': u.id,
+            'username': u.username,
+            'reason': u.reason,
+            'created_at': u.created_at.isoformat() if u.created_at else None,
+        } for u in unames])
+
+    def post(self, request):
+        username = request.data.get('username', '').strip().lower()
+        if not username:
+            return Response({'detail': 'Username is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        obj, created = ReservedUsername.objects.get_or_create(
+            username=username,
+            defaults={'reason': request.data.get('reason', 'System reserved name')}
+        )
+        return Response({'id': obj.id, 'username': obj.username, 'created': created}, status=status.HTTP_201_CREATED)
+
+    def delete(self, request, pk):
+        ReservedUsername.objects.filter(pk=pk).delete()
+        return Response({'detail': 'Username removed from reserved list.'})
+
+
+# =====================================================
+# SOFT DELETE TRASH AND RESTORE
+# =====================================================
+
+class SuperAdminTrashListView(APIView):
+    """GET /api/superadmin/trash/"""
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        entity = request.query_params.get('entity', 'all')
+        results = {}
+
+        if entity in ['all', 'restaurant']:
+            results['restaurants'] = [{
+                'id': r.id,
+                'name': r.name,
+                'deleted_at': r.deleted_at.isoformat() if r.deleted_at else None,
+            } for r in Restaurant.all_objects.filter(is_deleted=True)]
+
+        if entity in ['all', 'menu_item']:
+            results['menu_items'] = [{
+                'id': m.id,
+                'name': m.name,
+                'restaurant_id': m.restaurant_id,
+                'deleted_at': m.deleted_at.isoformat() if m.deleted_at else None,
+            } for m in MenuItem.all_objects.filter(is_deleted=True)]
+
+        if entity in ['all', 'coupon']:
+            results['coupons'] = [{
+                'id': c.id,
+                'code': c.code,
+                'deleted_at': c.deleted_at.isoformat() if c.deleted_at else None,
+            } for c in Coupon.all_objects.filter(is_deleted=True)]
+
+        if entity in ['all', 'banner']:
+            results['banners'] = [{
+                'id': b.id,
+                'title': b.title,
+                'deleted_at': b.deleted_at.isoformat() if b.deleted_at else None,
+            } for b in Banner.all_objects.filter(is_deleted=True)]
+
+        return Response(results)
+
+
+class SuperAdminRestoreView(APIView):
+    """POST /api/superadmin/trash/restore/"""
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [SuperAdminWriteThrottle]
+
+    def post(self, request):
+        entity = request.data.get('entity', '').strip().lower()
+        item_id = request.data.get('id')
+
+        if not entity or not item_id:
+            return Response({'detail': 'entity and id are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        model_map = {
+            'restaurant': Restaurant,
+            'menu_item': MenuItem,
+            'coupon': Coupon,
+            'review': Review,
+            'banner': Banner,
+        }
+        model = model_map.get(entity)
+        if not model:
+            return Response({'detail': f'Unsupported entity type: {entity}'}, status=status.HTTP_400_BAD_REQUEST)
+
+        obj = model.all_objects.filter(pk=item_id, is_deleted=True).first()
+        if not obj:
+            return Response({'detail': f'{entity.capitalize()} #{item_id} not found in trash.'}, status=status.HTTP_404_NOT_FOUND)
+
+        obj.restore()
+        log_admin_action(request, f'RESTORE_{entity.upper()}', entity.capitalize(), item_id, {'is_deleted': True}, {'is_deleted': False}, 'Restored from trash')
+        return Response({'detail': f'{entity.capitalize()} #{item_id} restored successfully.'})
+
+
+# =====================================================
+# CUSTOMER WALLET ADJUSTMENT & OTP UNLOCK
+# =====================================================
+
+class SuperAdminCustomerWalletAdjustView(APIView):
+    """POST /api/superadmin/customers/<id>/wallet/"""
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [SuperAdminWriteThrottle]
+
+    def post(self, request, pk):
+        reason, err = require_reason(request)
+        if err:
+            return err
+
+        try:
+            target_user = User.objects.get(pk=pk)
+        except User.DoesNotExist:
+            return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        wallet, _ = Wallet.objects.get_or_create(user=target_user)
+        try:
+            amount = Decimal(str(request.data.get('amount', 0)))
+        except Exception:
+            return Response({'detail': 'Invalid amount.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if amount <= 0:
+            return Response({'detail': 'Amount must be greater than zero.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        adj_type = request.data.get('type', 'CREDIT').upper()
+        before_bal = float(wallet.balance)
+
+        if adj_type == 'CREDIT':
+            wallet.balance += amount
+        elif adj_type == 'DEBIT':
+            if wallet.balance < amount:
+                return Response({'detail': f'Insufficient wallet balance (₹{wallet.balance}). Cannot debit.'}, status=status.HTTP_400_BAD_REQUEST)
+            wallet.balance -= amount
+        else:
+            return Response({'detail': 'Invalid adjustment type. Must be CREDIT or DEBIT.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        wallet.save()
+
+        # Record WalletTransaction
+        WalletTransaction.objects.create(
+            wallet=wallet,
+            amount=amount,
+            type=adj_type,
+            description=f'Super Admin adjustment: {reason}'
+        )
+
+        after_bal = float(wallet.balance)
+        log_admin_action(
+            request,
+            f'WALLET_{adj_type}',
+            'Wallet',
+            wallet.id,
+            {'balance': before_bal},
+            {'balance': after_bal},
+            reason
+        )
+
+        return Response({
+            'detail': f'Wallet {adj_type.lower()}ed by ₹{amount}. New balance: ₹{wallet.balance}',
+            'balance': float(wallet.balance),
+            'type': adj_type,
+        })
+
+
+class SuperAdminUserUnlockOtpView(APIView):
+    """POST /api/superadmin/users/<id>/unlock-otp/"""
+    permission_classes = [IsSuperAdmin]
+
+    def post(self, request, pk):
+        try:
+            u = User.objects.select_related('profile').get(pk=pk)
+        except User.DoesNotExist:
+            return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        p = u.profile
+        p.email_otp_locked_until = None
+        p.email_otp_attempts = 0
+        p.save(update_fields=['email_otp_locked_until', 'email_otp_attempts'])
+
+        log_admin_action(request, 'UNLOCK_EMAIL_OTP', 'User', u.id, {}, {'status': 'unlocked'}, 'Unlocked email OTP attempts')
+        return Response({'detail': f'Email OTP for user {u.username} has been unlocked.'})
+
+
+class SuperAdminUserForceVerifyView(APIView):
+    """POST /api/superadmin/users/<id>/force-verify/"""
+    permission_classes = [IsSuperAdmin]
+
+    def post(self, request, pk):
+        try:
+            u = User.objects.select_related('profile').get(pk=pk)
+        except User.DoesNotExist:
+            return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        u.profile.is_email_verified = True
+        u.profile.save(update_fields=['is_email_verified'])
+
+        log_admin_action(request, 'FORCE_VERIFY_EMAIL', 'User', u.id, {}, {'is_email_verified': True}, 'Forced email verification')
+        return Response({'detail': f'Email for user {u.username} marked as verified.'})
+
 
 

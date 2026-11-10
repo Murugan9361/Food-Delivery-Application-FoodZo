@@ -1,0 +1,24 @@
+{% extends "emails/base_email.html" %}
+
+{% block content %}
+<h2 style="color: #0B2A5B; margin-top: 0;">Order Delivered! 🍽️</h2>
+<p>Hello <strong>{{ user.username }}</strong>,</p>
+<p>Your order <strong>#{{ order.id }}</strong> from <strong>{{ order.restaurant.name }}</strong> has been safely delivered.</p>
+
+<div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 16px; margin: 16px 0; text-align: center;">
+  <div style="font-size: 15px; font-weight: 700; color: #166534;">Delivered with OTP Verification</div>
+  <div style="font-size: 13px; color: #15803d; margin-top: 4px;">Delivered by Captain {{ order.delivery_partner.username|default:"FoodZo Partner" }}</div>
+</div>
+
+<div style="background-color: #f8fafc; border-radius: 8px; padding: 16px; margin: 16px 0;">
+  <div style="display: flex; justify-content: space-between; font-weight: 700;">
+    <span>Total Paid:</span>
+    <span style="color: #0B2A5B;">₹{{ order.total_amount }}</span>
+  </div>
+  <div style="font-size: 12px; color: #64748b; margin-top: 4px;">Delivered to: {{ order.address }}</div>
+</div>
+
+<p style="text-align: center; margin-top: 24px;">
+  <a href="{{ site_url }}/track/{{ order.id }}" class="btn">Rate Your Meal & Delivery</a>
+</p>
+{% endblock %}

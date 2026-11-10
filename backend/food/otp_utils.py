@@ -139,3 +139,76 @@ def verify_delivery_otp(order, candidate_otp: str):
     order.otp_used_at = now
     order.save(update_fields=['otp_used_at'])
     return True, '', 200
+
+
+# =====================================================
+# USER EMAIL OTP VERIFICATION & PASSWORD RESET UTILITIES
+# =====================================================
+
+def compute_email_otp_hash(user_id: int, plain_otp: str) -> str:
+    """HMAC-SHA256 of plain OTP using SECRET_KEY and user_id namespace."""
+    key = settings.SECRET_KEY.encode('utf-8')
+    msg = f"email_otp:{user_id}:{plain_otp.strip()}".encode('utf-8')
+    return hmac.new(key, msg, hashlib.sha256).hexdigest()
+
+
+def generate_and_set_email_otp(user_profile) -> str:
+    """
+    Generate 6-digit cryptographic OTP, hash it, set 10-minute expiry,
+    reset attempts and locked state. Returns plain OTP for email delivery only.
+    """
+    plain_otp = f"{secrets.randbelow(900000) + 100000:06d}"
+    user_profile.email_otp_hash = compute_email_otp_hash(user_profile.user.id, plain_otp)
+    user_profile.email_otp_expires_at = timezone.now() + timedelta(minutes=10)
+    user_profile.email_otp_attempts = 0
+    user_profile.email_otp_locked_until = None
+    user_profile.email_otp_last_sent_at = timezone.now()
+    user_profile.save(update_fields=[
+        'email_otp_hash', 'email_otp_expires_at', 'email_otp_attempts',
+        'email_otp_locked_until', 'email_otp_last_sent_at'
+    ])
+    return plain_otp
+
+
+def verify_email_otp(user_profile, candidate_otp: str):
+    """
+    Constant-time comparison for candidate 6-digit email OTP.
+    Enforces expiry (10 min) and 5-attempt lock for 15 minutes.
+    Returns: (success: bool, message: str, status_code: int)
+    """
+    if not candidate_otp or len(str(candidate_otp).strip()) != 6:
+        return False, 'A valid 6-digit verification OTP is required.', 400
+
+    now = timezone.now()
+
+    # Lock check
+    if user_profile.email_otp_locked_until and user_profile.email_otp_locked_until > now:
+        mins = int((user_profile.email_otp_locked_until - now).total_seconds() // 60) + 1
+        return False, f'Too many failed attempts. OTP verification is locked for {mins} more minute(s).', 429
+
+    # Expiry check
+    if not user_profile.email_otp_expires_at or user_profile.email_otp_expires_at < now:
+        return False, 'Verification OTP has expired. Please request a new one.', 400
+
+    candidate_hash = compute_email_otp_hash(user_profile.user.id, str(candidate_otp).strip())
+    if not hmac.compare_digest(candidate_hash, user_profile.email_otp_hash or ''):
+        user_profile.email_otp_attempts += 1
+        if user_profile.email_otp_attempts >= 5:
+            user_profile.email_otp_locked_until = now + timedelta(minutes=15)
+            user_profile.save(update_fields=['email_otp_attempts', 'email_otp_locked_until'])
+            return False, 'Too many failed attempts. Verification locked for 15 minutes.', 429
+
+        user_profile.save(update_fields=['email_otp_attempts'])
+        remaining = 5 - user_profile.email_otp_attempts
+        return False, f'Invalid verification OTP. {remaining} attempt(s) remaining.', 400
+
+    # Success: verify email and clear hash
+    user_profile.is_email_verified = True
+    user_profile.email_otp_hash = ''
+    user_profile.email_otp_attempts = 0
+    user_profile.email_otp_locked_until = None
+    user_profile.save(update_fields=[
+        'is_email_verified', 'email_otp_hash', 'email_otp_attempts', 'email_otp_locked_until'
+    ])
+    return True, 'Email verified successfully.', 200
+

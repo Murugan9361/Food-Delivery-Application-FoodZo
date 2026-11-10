@@ -9,23 +9,166 @@ from .models import (
 )
 
 
+from rest_framework import serializers
+from django.contrib.auth.models import User
+from decimal import Decimal
+from .models import (
+    UserProfile, Restaurant, MenuItem, Order, OrderItem,
+    Coupon, Address, Favorite, Review, OrderEvent,
+    MenuCategory, ItemVariant, AddonGroup, Addon,
+    Collection, Wallet, WalletTransaction, Notification, SupportTicket
+)
+from .validators import (
+    sanitize_text,
+    validate_full_name,
+    validate_username_pattern,
+    is_username_reserved,
+    normalize_and_validate_email,
+    normalize_and_validate_phone,
+    validate_password_strength,
+    validate_india_coordinates,
+    validate_fssai,
+    validate_gstin,
+    validate_vehicle_number,
+    validate_age,
+)
+
+
 class RegisterSerializer(serializers.Serializer):
     username = serializers.CharField(max_length=150)
-    email = serializers.EmailField()
-    password = serializers.CharField(write_only=True, min_length=6)
+    email = serializers.EmailField(max_length=254)
+    password = serializers.CharField(write_only=True)
     role = serializers.ChoiceField(choices=['CUSTOMER', 'RIDER', 'RESTAURANT_OWNER', 'DELIVERY'])
-    phone = serializers.CharField(max_length=15, required=False, allow_blank=True)
+    phone = serializers.CharField(max_length=20, required=False, allow_blank=True)
     full_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    honeypot = serializers.CharField(required=False, allow_blank=True)
+    date_of_birth = serializers.DateField(required=False, allow_null=True)
 
-    def validate_username(self, value):
-        if User.objects.filter(username=value).exists():
-            raise serializers.ValidationError("Username already taken.")
+    # Rider fields
+    vehicle_type = serializers.CharField(required=False, allow_blank=True)
+    vehicle_number = serializers.CharField(required=False, allow_blank=True)
+    emergency_contact = serializers.CharField(required=False, allow_blank=True)
+
+    # Restaurant Owner fields
+    restaurant_name = serializers.CharField(required=False, allow_blank=True)
+    restaurant_address = serializers.CharField(required=False, allow_blank=True)
+    restaurant_cuisine = serializers.CharField(required=False, allow_blank=True)
+    fssai_number = serializers.CharField(required=False, allow_blank=True)
+    gstin_number = serializers.CharField(required=False, allow_blank=True)
+    lat = serializers.FloatField(required=False, allow_null=True)
+    lng = serializers.FloatField(required=False, allow_null=True)
+
+    def validate_honeypot(self, value):
+        if value and value.strip():
+            raise serializers.ValidationError("Bot activity detected.")
         return value
 
-    def validate_email(self, value):
-        if User.objects.filter(email=value).exists():
-            raise serializers.ValidationError("Email already registered.")
-        return value
+    def validate(self, attrs):
+        # 1. Full name
+        if attrs.get('full_name'):
+            try:
+                attrs['full_name'] = validate_full_name(attrs['full_name'])
+            except Exception as e:
+                raise serializers.ValidationError({'full_name': str(e.message if hasattr(e, 'message') else e)})
+
+        # 2. Username
+        raw_username = attrs.get('username', '')
+        try:
+            clean_username = validate_username_pattern(raw_username)
+        except Exception as e:
+            raise serializers.ValidationError({'username': str(e.message if hasattr(e, 'message') else e)})
+
+        if is_username_reserved(clean_username):
+            raise serializers.ValidationError({'username': "This username is reserved by the platform."})
+
+        if User.objects.filter(username__iexact=clean_username).exists():
+            raise serializers.ValidationError({'username': "Username already taken."})
+        attrs['username'] = clean_username
+
+        # 3. Email
+        raw_email = attrs.get('email', '')
+        try:
+            clean_email = normalize_and_validate_email(raw_email)
+            attrs['email'] = clean_email
+        except Exception as e:
+            raise serializers.ValidationError({'email': str(e.message if hasattr(e, 'message') else e)})
+
+        # 4. Phone
+        raw_phone = attrs.get('phone', '')
+        if raw_phone:
+            try:
+                clean_phone = normalize_and_validate_phone(raw_phone)
+                attrs['phone'] = clean_phone
+            except Exception as e:
+                raise serializers.ValidationError({'phone': str(e.message if hasattr(e, 'message') else e)})
+
+        # 5. Password
+        raw_password = attrs.get('password', '')
+        try:
+            validate_password_strength(raw_password, user_context={
+                'username': attrs['username'],
+                'email': attrs['email'],
+                'full_name': attrs.get('full_name', ''),
+            })
+        except Exception as e:
+            raise serializers.ValidationError({'password': str(e.message if hasattr(e, 'message') else e)})
+
+        # 6. Role-specific validation
+        role = attrs.get('role', 'CUSTOMER')
+        dob = attrs.get('date_of_birth')
+
+        if role == 'CUSTOMER':
+            if dob:
+                try:
+                    validate_age(dob, 13, "Customer")
+                except Exception as e:
+                    raise serializers.ValidationError({'date_of_birth': str(e.message if hasattr(e, 'message') else e)})
+
+        elif role in ['RIDER', 'DELIVERY']:
+            if dob:
+                try:
+                    validate_age(dob, 18, "Rider")
+                except Exception as e:
+                    raise serializers.ValidationError({'date_of_birth': str(e.message if hasattr(e, 'message') else e)})
+            v_num = attrs.get('vehicle_number')
+            if v_num:
+                try:
+                    validate_vehicle_number(v_num)
+                except Exception as e:
+                    raise serializers.ValidationError({'vehicle_number': str(e.message if hasattr(e, 'message') else e)})
+            e_contact = attrs.get('emergency_contact')
+            if e_contact and attrs.get('phone'):
+                # Normalize emergency contact digits
+                own_digits = ''.join(filter(str.isdigit, attrs.get('phone', '')))[-10:]
+                em_digits = ''.join(filter(str.isdigit, e_contact))[-10:]
+                if own_digits and em_digits and own_digits == em_digits:
+                    raise serializers.ValidationError({'emergency_contact': "Emergency contact cannot be your own phone number."})
+
+        elif role == 'RESTAURANT_OWNER':
+            r_name = attrs.get('restaurant_name', '')
+            if r_name and not (2 <= len(r_name.strip()) <= 80):
+                raise serializers.ValidationError({'restaurant_name': "Restaurant name must be between 2 and 80 characters."})
+            fssai = attrs.get('fssai_number')
+            if fssai:
+                try:
+                    validate_fssai(fssai)
+                except Exception as e:
+                    raise serializers.ValidationError({'fssai_number': str(e.message if hasattr(e, 'message') else e)})
+            gstin = attrs.get('gstin_number')
+            if gstin:
+                try:
+                    validate_gstin(gstin)
+                except Exception as e:
+                    raise serializers.ValidationError({'gstin_number': str(e.message if hasattr(e, 'message') else e)})
+            lat = attrs.get('lat')
+            lng = attrs.get('lng')
+            if lat is not None and lng is not None:
+                try:
+                    validate_india_coordinates(lat, lng)
+                except Exception as e:
+                    raise serializers.ValidationError({'coordinates': str(e.message if hasattr(e, 'message') else e)})
+
+        return attrs
 
     def create(self, validated_data):
         role = validated_data.pop('role')
@@ -33,15 +176,64 @@ class RegisterSerializer(serializers.Serializer):
             role = 'RIDER'
         phone = validated_data.pop('phone', '')
         full_name = validated_data.pop('full_name', '')
+        dob = validated_data.pop('date_of_birth', None)
+        fssai = validated_data.pop('fssai_number', '')
+        gstin = validated_data.pop('gstin_number', '')
+        validated_data.pop('honeypot', None)
+
+        # Rider fields
+        v_type = validated_data.pop('vehicle_type', 'Bike')
+        v_num = validated_data.pop('vehicle_number', '')
+        e_contact = validated_data.pop('emergency_contact', '')
+
+        # Owner fields
+        r_name = validated_data.pop('restaurant_name', '')
+        r_addr = validated_data.pop('restaurant_address', '')
+        r_cuisine = validated_data.pop('restaurant_cuisine', 'Multi-cuisine')
+        lat = validated_data.pop('lat', 13.0827)
+        lng = validated_data.pop('lng', 80.2707)
+
         user = User.objects.create_user(
             username=validated_data['username'],
             email=validated_data['email'],
             password=validated_data['password'],
         )
-        UserProfile.objects.create(user=user, role=role, phone=phone, full_name=full_name)
+        profile = UserProfile.objects.create(
+            user=user,
+            role=role,
+            phone=phone,
+            full_name=full_name,
+            date_of_birth=dob,
+            fssai_number=fssai,
+            gstin_number=gstin,
+            is_email_verified=False,
+        )
+
         if role == 'RIDER':
             from .models import RiderProfile
-            RiderProfile.objects.get_or_create(user=user, defaults={'approval_status': 'PENDING'})
+            RiderProfile.objects.get_or_create(
+                user=user,
+                defaults={
+                    'approval_status': 'PENDING',
+                    'vehicle_type': v_type or 'Bike',
+                    'vehicle_number': v_num or '',
+                    'emergency_contact': e_contact or '',
+                }
+            )
+
+        if role == 'RESTAURANT_OWNER' and r_name:
+            Restaurant.objects.create(
+                owner=user,
+                name=r_name,
+                cuisine=r_cuisine or 'Multi-cuisine',
+                cuisines=r_cuisine or '',
+                address=r_addr,
+                lat=lat or 13.0827,
+                lng=lng or 80.2707,
+                is_approved=False,
+                is_open=False,
+            )
+
         return user
 
 

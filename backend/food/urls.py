@@ -1,6 +1,9 @@
 from django.urls import path
 from rest_framework_simplejwt.views import TokenRefreshView
-from food.views.auth_views import RegisterView, LoginView, MeView
+from food.views.auth_views import (
+    RegisterView, LoginView, MeView, VerifyEmailView,
+    ResendOtpView, ForgotPasswordView, ResetPasswordView, CheckAvailabilityView
+)
 from food.views.customer_views import (
     BannersView, CuisinesView,
     RestaurantListView, RestaurantDetailView, SearchSuggestView,
@@ -67,13 +70,26 @@ from food.views.superadmin_views import (
     SuperAdminOverviewView,
     SuperAdminUserListCreateView, SuperAdminUserDetailView,
     SuperAdminUserResetPasswordView, SuperAdminUserDeactivateView, SuperAdminUserReactivateView,
-    SuperAdminRecordDepositView, SuperAdminPlatformSettingsView, SuperAdminIncentivePlanListCreateView
+    SuperAdminRecordDepositView, SuperAdminPlatformSettingsView, SuperAdminIncentivePlanListCreateView,
+    SuperAdminSendTestEmailView, SuperAdminEmailLogsView, SuperAdminEmailLogResendView,
+    SuperAdminEmailTemplateListView, SuperAdminEmailTemplateDetailView,
+    SuperAdminBannerListCreateView, SuperAdminBannerDetailView,
+    SuperAdminDisposableDomainView, SuperAdminReservedUsernameView,
+    SuperAdminTrashListView, SuperAdminRestoreView,
+    SuperAdminCustomerWalletAdjustView, SuperAdminUserUnlockOtpView, SuperAdminUserForceVerifyView
 )
 
 urlpatterns = [
     # Auth
     path('register/', RegisterView.as_view(), name='register'),
+    path('auth/register/', RegisterView.as_view(), name='auth-register'),
     path('login/', LoginView.as_view(), name='login'),
+    path('auth/login/', LoginView.as_view(), name='auth-login'),
+    path('auth/verify-email/', VerifyEmailView.as_view(), name='verify-email'),
+    path('auth/resend-otp/', ResendOtpView.as_view(), name='resend-otp'),
+    path('auth/forgot-password/', ForgotPasswordView.as_view(), name='forgot-password'),
+    path('auth/reset-password/', ResetPasswordView.as_view(), name='reset-password'),
+    path('auth/check-availability/', CheckAvailabilityView.as_view(), name='check-availability'),
     path('token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('me/', MeView.as_view(), name='me'),
     path('profile/', ProfileView.as_view(), name='profile'),
@@ -283,5 +299,31 @@ urlpatterns = [
     path('superadmin/users/<int:pk>/deactivate/', SuperAdminUserDeactivateView.as_view(), name='superadmin-user-deactivate'),
     path('superadmin/users/<int:pk>/reactivate/', SuperAdminUserReactivateView.as_view(), name='superadmin-user-reactivate'),
     path('superadmin/users/<int:pk>/role/', SuperAdminUserRoleView.as_view(), name='superadmin-user-role'),
+    path('superadmin/users/<int:pk>/unlock-otp/', SuperAdminUserUnlockOtpView.as_view(), name='superadmin-user-unlock-otp'),
+    path('superadmin/users/<int:pk>/force-verify/', SuperAdminUserForceVerifyView.as_view(), name='superadmin-user-force-verify'),
     path('superadmin/admins/<int:pk>/', SuperAdminDeleteAdminView.as_view(), name='superadmin-admin-delete'),
+
+    # Email subsystem & testing
+    path('superadmin/send-test-email/', SuperAdminSendTestEmailView.as_view(), name='superadmin-send-test-email'),
+    path('superadmin/email-logs/', SuperAdminEmailLogsView.as_view(), name='superadmin-email-logs'),
+    path('superadmin/email-logs/<int:pk>/resend/', SuperAdminEmailLogResendView.as_view(), name='superadmin-email-log-resend'),
+    path('superadmin/email-templates/', SuperAdminEmailTemplateListView.as_view(), name='superadmin-email-templates'),
+    path('superadmin/email-templates/<str:key>/', SuperAdminEmailTemplateDetailView.as_view(), name='superadmin-email-template-detail'),
+
+    # Banners
+    path('superadmin/banners/', SuperAdminBannerListCreateView.as_view(), name='superadmin-banners'),
+    path('superadmin/banners/<int:pk>/', SuperAdminBannerDetailView.as_view(), name='superadmin-banner-detail'),
+
+    # Disposable Domains & Reserved Usernames
+    path('superadmin/disposable-domains/', SuperAdminDisposableDomainView.as_view(), name='superadmin-disposable-domains'),
+    path('superadmin/disposable-domains/<int:pk>/', SuperAdminDisposableDomainView.as_view(), name='superadmin-disposable-domain-delete'),
+    path('superadmin/reserved-usernames/', SuperAdminReservedUsernameView.as_view(), name='superadmin-reserved-usernames'),
+    path('superadmin/reserved-usernames/<int:pk>/', SuperAdminReservedUsernameView.as_view(), name='superadmin-reserved-username-delete'),
+
+    # Soft Delete Trash & Restore
+    path('superadmin/trash/', SuperAdminTrashListView.as_view(), name='superadmin-trash'),
+    path('superadmin/trash/restore/', SuperAdminRestoreView.as_view(), name='superadmin-restore'),
+
+    # Customer Wallet Adjustment
+    path('superadmin/customers/<int:pk>/wallet/', SuperAdminCustomerWalletAdjustView.as_view(), name='superadmin-customer-wallet-adjust'),
 ]
