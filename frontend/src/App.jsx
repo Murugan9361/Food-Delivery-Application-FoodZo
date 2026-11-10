@@ -174,15 +174,15 @@ function MainLayout() {
     );
   }
 
-  // Automatic portal redirection when non-customer roles navigate to root or profile
-  if (user && (location.pathname === '/' || location.pathname === '/profile')) {
-    if (user.role === 'SUPER_ADMIN') {
+  // Automatic portal redirection for role-specific portals (prevents non-customers from rendering customer layout)
+  if (user && !location.pathname.startsWith('/login') && !location.pathname.startsWith('/register')) {
+    if (user.role === 'SUPER_ADMIN' && !location.pathname.startsWith('/superadmin')) {
       return <Navigate to="/superadmin" replace />;
     }
-    if (user.role === 'RESTAURANT_OWNER') {
+    if (user.role === 'RESTAURANT_OWNER' && !location.pathname.startsWith('/owner')) {
       return <Navigate to="/owner" replace />;
     }
-    if (user.role === 'RIDER' || user.role === 'DELIVERY') {
+    if ((user.role === 'RIDER' || user.role === 'DELIVERY') && !location.pathname.startsWith('/delivery') && !location.pathname.startsWith('/rider')) {
       return <Navigate to="/delivery" replace />;
     }
   }

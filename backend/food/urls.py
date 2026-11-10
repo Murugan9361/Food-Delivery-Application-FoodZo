@@ -52,7 +52,7 @@ from food.views.superadmin_views import (
     SuperAdminRiderRejectView, SuperAdminRiderSuspendView, SuperAdminRiderReactivateView,
     SuperAdminRiderForceOfflineView, SuperAdminRevealPhoneView,
     SuperAdminOrderListView, SuperAdminOrderDetailView, SuperAdminOrderReassignView,
-    SuperAdminOrderCancelView, SuperAdminOrderForceStatusView, SuperAdminOrderDispatchView,
+    SuperAdminOrderCancelView, SuperAdminOrderForceStatusView,
     SuperAdminOrderForceCompleteView,
     SuperAdminCustomerListView, SuperAdminCustomerDetailView, SuperAdminCustomerBlockView,
     SuperAdminCustomerUnblockView,
@@ -68,8 +68,6 @@ from food.views.superadmin_views import (
     SuperAdminRestaurantItemToggleView, SuperAdminNearbyRidersView,
     SuperAdminRevealRiderPhoneView,
     SuperAdminOverviewView,
-    SuperAdminUserListCreateView, SuperAdminUserDetailView,
-    SuperAdminUserResetPasswordView, SuperAdminUserDeactivateView, SuperAdminUserReactivateView,
     SuperAdminRecordDepositView, SuperAdminPlatformSettingsView, SuperAdminIncentivePlanListCreateView,
     SuperAdminSendTestEmailView, SuperAdminEmailLogsView, SuperAdminEmailLogResendView,
     SuperAdminEmailTemplateListView, SuperAdminEmailTemplateDetailView,
@@ -77,6 +75,19 @@ from food.views.superadmin_views import (
     SuperAdminDisposableDomainView, SuperAdminReservedUsernameView,
     SuperAdminTrashListView, SuperAdminRestoreView,
     SuperAdminCustomerWalletAdjustView, SuperAdminUserUnlockOtpView, SuperAdminUserForceVerifyView
+)
+from food.views.superadmin_user_views import (
+    SuperAdminUserListCreateView, SuperAdminUserDetailView,
+    SuperAdminUserResetPasswordView, SuperAdminUserDeactivateView,
+    SuperAdminUserReactivateView, SuperAdminUserForceLogoutView,
+    SuperAdminUserRestoreView, SuperAdminUserHardDeleteView,
+    SuperAdminUserTrashListView as SuperAdminUserTrashView, SuperAdminUserBulkActionView,
+    SuperAdminUserImportCsvView
+)
+from food.views.rider_board_views import (
+    SuperAdminOrderRidersView, OwnerOrderRidersView,
+    SuperAdminOrderDispatchView, OwnerOrderDispatchView,
+    SuperAdminRiderPhoneRevealView, SuperAdminNotifyAllRidersView
 )
 
 urlpatterns = [
@@ -204,6 +215,7 @@ urlpatterns = [
     path('owner/orders/<int:pk>/reject/', OwnerOrderRejectView.as_view(), name='owner-order-reject'),
     path('owner/orders/<int:pk>/preparing/', OwnerOrderPreparingView.as_view(), name='owner-order-preparing'),
     path('owner/orders/<int:pk>/ready/', OwnerOrderReadyView.as_view(), name='owner-order-ready'),
+    path('owner/orders/<int:pk>/riders/', OwnerOrderRidersView.as_view(), name='owner-order-riders'),
     path('owner/orders/<int:pk>/dispatch/', OwnerOrderDispatchView.as_view(), name='owner-order-dispatch'),
     path('owner/orders/export/', OwnerOrderExportView.as_view(), name='owner-orders-export'),
     path('owner/analytics/', OwnerAnalyticsView.as_view(), name='owner-analytics'),
@@ -254,8 +266,11 @@ urlpatterns = [
     path('superadmin/orders/<int:pk>/cancel/', SuperAdminOrderCancelView.as_view(), name='superadmin-order-cancel'),
     path('superadmin/orders/<int:pk>/force-status/', SuperAdminOrderForceStatusView.as_view(), name='superadmin-order-force-status'),
     path('superadmin/orders/<int:pk>/force-complete/', SuperAdminOrderForceCompleteView.as_view(), name='superadmin-order-force-complete'),
+    path('superadmin/orders/<int:pk>/riders/', SuperAdminOrderRidersView.as_view(), name='superadmin-order-riders'),
+    path('superadmin/orders/<int:pk>/riders/<int:rider_id>/reveal-phone/', SuperAdminRiderPhoneRevealView.as_view(), name='superadmin-order-rider-reveal-phone'),
     path('superadmin/orders/<int:pk>/dispatch/', SuperAdminOrderDispatchView.as_view(), name='superadmin-order-dispatch'),
     path('superadmin/orders/<int:pk>/nearby-riders/', SuperAdminNearbyRidersView.as_view(), name='superadmin-order-nearby-riders'),
+    path('superadmin/riders/notify-all/', SuperAdminNotifyAllRidersView.as_view(), name='superadmin-riders-notify-all'),
 
     # Customers
     path('superadmin/customers/', SuperAdminCustomerListView.as_view(), name='superadmin-customers'),
@@ -294,10 +309,16 @@ urlpatterns = [
 
     # Hardening & User Management
     path('superadmin/users/', SuperAdminUserListCreateView.as_view(), name='superadmin-users-list-create'),
+    path('superadmin/users/bulk/', SuperAdminUserBulkActionView.as_view(), name='superadmin-users-bulk'),
+    path('superadmin/users/import-csv/', SuperAdminUserImportCsvView.as_view(), name='superadmin-users-import-csv'),
+    path('superadmin/users/trash/', SuperAdminUserTrashView.as_view(), name='superadmin-users-trash'),
     path('superadmin/users/<int:pk>/', SuperAdminUserDetailView.as_view(), name='superadmin-user-detail'),
     path('superadmin/users/<int:pk>/reset-password/', SuperAdminUserResetPasswordView.as_view(), name='superadmin-user-reset-password'),
     path('superadmin/users/<int:pk>/deactivate/', SuperAdminUserDeactivateView.as_view(), name='superadmin-user-deactivate'),
     path('superadmin/users/<int:pk>/reactivate/', SuperAdminUserReactivateView.as_view(), name='superadmin-user-reactivate'),
+    path('superadmin/users/<int:pk>/force-logout/', SuperAdminUserForceLogoutView.as_view(), name='superadmin-user-force-logout'),
+    path('superadmin/users/<int:pk>/restore/', SuperAdminUserRestoreView.as_view(), name='superadmin-user-restore'),
+    path('superadmin/users/<int:pk>/hard-delete/', SuperAdminUserHardDeleteView.as_view(), name='superadmin-user-hard-delete'),
     path('superadmin/users/<int:pk>/role/', SuperAdminUserRoleView.as_view(), name='superadmin-user-role'),
     path('superadmin/users/<int:pk>/unlock-otp/', SuperAdminUserUnlockOtpView.as_view(), name='superadmin-user-unlock-otp'),
     path('superadmin/users/<int:pk>/force-verify/', SuperAdminUserForceVerifyView.as_view(), name='superadmin-user-force-verify'),

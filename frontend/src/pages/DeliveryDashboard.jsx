@@ -2619,13 +2619,13 @@ export default function DeliveryDashboard() {
         }
         .rider-container {
           width: 100%;
-          max-width: 1240px;
+          max-width: 1380px;
           margin: 0 auto;
-          padding: 1.5rem 1.25rem 4rem;
+          padding: 1.5rem 2rem 4rem;
           flex: 1;
           display: flex;
           flex-direction: column;
-          gap: 1.25rem;
+          gap: 1.5rem;
         }
         .rider-grid-2col {
           display: grid;

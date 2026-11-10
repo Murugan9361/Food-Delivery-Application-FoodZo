@@ -97,6 +97,10 @@ class UserProfile(models.Model):
     deleted_at = models.DateTimeField(null=True, blank=True)
     deleted_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='deleted_user_profiles')
 
+    # Concurrency & Invalidation
+    version = models.IntegerField(default=1)
+    force_logged_out_at = models.DateTimeField(null=True, blank=True)
+
     def save(self, *args, **kwargs):
         if not self.referral_code:
             self.referral_code = uuid.uuid4().hex[:8].upper()
@@ -613,12 +617,23 @@ class DeliveryOffer(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField(null=True, blank=True)
+    is_direct = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['-created_at']
 
     def __str__(self):
         return f"Offer Order #{self.order_id} -> {self.rider.username} ({self.status})"
+
+
+class RiderBoard(models.Model):
+    order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name='rider_board')
+    snapshot = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"RiderBoard for Order #{self.order_id}"
 
 
 class RiderProfile(models.Model):

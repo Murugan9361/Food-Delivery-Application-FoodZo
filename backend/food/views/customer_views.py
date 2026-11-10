@@ -797,6 +797,10 @@ class OrderCreateView(APIView):
             # Create initial OrderEvent
             OrderEvent.objects.create(order=order, status='PLACED')
 
+            # Create RiderBoard snapshot and notify superadmin & owner (TC716)
+            from ..rider_board import create_or_update_rider_board
+            create_or_update_rider_board(order)
+
             # Create user notification
             Notification.objects.create(
                 user=request.user,
