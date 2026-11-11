@@ -493,6 +493,10 @@ class OrderCreateSerializer(serializers.Serializer):
                 data['dest_lat'] = data['lat']
             if 'lng' in data and 'dest_lng' not in data:
                 data['dest_lng'] = data['lng']
+            if ('phone' not in data or not data.get('phone')) and self.context.get('request'):
+                u = self.context['request'].user
+                prof = getattr(u, 'profile', None)
+                data['phone'] = getattr(prof, 'phone', '9876543210') or '9876543210'
         return super().to_internal_value(data)
     address_id = serializers.IntegerField(required=False, allow_null=True)
     address = serializers.CharField(required=False, allow_blank=True)
@@ -537,8 +541,8 @@ class OrderSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         user = request.user if request else None
 
-        # TC431: OTP visible only to the order's own customer while OUT_FOR_DELIVERY
-        is_own_customer = (user is None) or (user and user.id == instance.user_id)
+        # TC431 & TC889: OTP visible ONLY to the order's own customer while OUT_FOR_DELIVERY
+        is_own_customer = bool(user and user.is_authenticated and user.id == instance.user_id)
         if is_own_customer and instance.status == 'OUT_FOR_DELIVERY':
             from .otp_utils import get_customer_plain_otp
             data['delivery_otp'] = get_customer_plain_otp(instance)
@@ -556,7 +560,7 @@ class OrderSerializer(serializers.ModelSerializer):
 
         if instance.delivery_partner:
             rp = getattr(instance.delivery_partner, 'rider_profile', None)
-            up = getattr(instance.delivery_partner, 'userprofile', None)
+            up = getattr(instance.delivery_partner, 'profile', None) or getattr(instance.delivery_partner, 'userprofile', None)
             data['delivery_partner_details'] = {
                 'username': instance.delivery_partner.username,
                 'name': instance.delivery_partner.get_full_name() or instance.delivery_partner.username,
@@ -565,8 +569,17 @@ class OrderSerializer(serializers.ModelSerializer):
                 'vehicle_number': rp.vehicle_number if rp else '',
                 'rating': float(up.rating) if up and hasattr(up, 'rating') and up.rating else 4.8,
             }
+            data['finding_partner'] = False
+            data['delivery_status_label'] = instance.get_status_display()
         else:
             data['delivery_partner_details'] = None
+            # TC858: Customer sees "Finding a delivery partner" until a rider accepts
+            if instance.status not in ['DELIVERED', 'CANCELLED', 'REJECTED']:
+                data['finding_partner'] = True
+                data['delivery_status_label'] = 'Finding a delivery partner'
+            else:
+                data['finding_partner'] = False
+                data['delivery_status_label'] = instance.get_status_display()
 
         data['has_rated_rider'] = hasattr(instance, 'rider_rating')
         return data
@@ -758,6 +771,16 @@ class OwnerOrderSerializer(serializers.ModelSerializer):
         if instance.delivery_partner_id is None:
             data['delivery_partner_phone'] = None
             data['delivery_partner_username'] = None
+            # TC857: Owner sees "N riders can see this order" before pickup
+            from food.models import RiderOrderView
+            v_count = RiderOrderView.objects.filter(order=instance).count()
+            data['visible_riders_count'] = v_count
+            data['visible_riders_label'] = f"{v_count} riders can see this order"
+        else:
+            data['visible_riders_count'] = 0
+            data['visible_riders_label'] = None
+            data['assigned_rider'] = instance.delivery_partner.username
+            data['assigned_rider_name'] = getattr(instance.delivery_partner.profile, 'full_name', instance.delivery_partner.username)
         return data
 
 

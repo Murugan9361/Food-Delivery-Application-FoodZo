@@ -341,7 +341,18 @@ class RiderHeartbeatView(APIView):
             location_updated_at=now
         )
 
-        return Response({'status': 'OK', 'timestamp': now.isoformat()})
+        from food.rider_feed import get_eligible_incoming_orders
+        feed_data = get_eligible_incoming_orders(user, record_views=True)
+        incoming_orders = feed_data.get('orders', [])
+        incoming_count = len(incoming_orders)
+        new_since_last = feed_data.get('has_new_orders', False)
+
+        return Response({
+            'status': 'OK',
+            'timestamp': now.isoformat(),
+            'incoming_count': incoming_count,
+            'new_since_last': new_since_last
+        })
 
 
 # =========================================================================
@@ -550,7 +561,7 @@ class RiderActiveOrdersView(APIView):
                     'address': o.restaurant.address,
                     'lat': float(o.restaurant.lat),
                     'lng': float(o.restaurant.lng),
-                    'phone': o.restaurant.phone,
+                    'phone': getattr(o.restaurant, 'phone', '') or (getattr(o.restaurant.owner.profile, 'phone', '') if (o.restaurant.owner and hasattr(o.restaurant.owner, 'profile')) else ''),
                 },
                 'customer': {
                     'name': o.user.get_full_name() or o.user.username,
@@ -697,12 +708,24 @@ class RiderPickedUpView(APIView):
         if order.delivery_step not in ['REACHED_RESTAURANT', 'ASSIGNED']:
             return Response({'detail': f'Cannot pick up from step {order.delivery_step}.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        # TC838: PICKED_UP stays blocked until the order is READY
+        if order.status != 'READY':
+            return Response({'detail': 'Wait for the restaurant to mark it ready.'}, status=status.HTTP_400_BAD_REQUEST)
+
         order_id_check = request.data.get('order_id_check') or request.data.get('order_id')
         item_count = request.data.get('item_count')
 
-        # TC555 & TC556: Picked up needs order id and item count; wrong order id rejected
+        # TC555 & TC556 & TC888: Picked up needs order id and item count; wrong order id or item count rejected
         if str(order_id_check) != str(order.id):
             return Response({'detail': 'Order ID mismatch confirmation failed.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        actual_item_count = order.items.count()
+        if item_count is not None and str(item_count).strip():
+            try:
+                if int(item_count) != actual_item_count:
+                    return Response({'detail': f'Item count mismatch. Expected {actual_item_count}.'}, status=status.HTTP_400_BAD_REQUEST)
+            except (ValueError, TypeError):
+                return Response({'detail': 'Invalid item count.'}, status=status.HTTP_400_BAD_REQUEST)
 
         now = timezone.now()
         order.status = 'OUT_FOR_DELIVERY'

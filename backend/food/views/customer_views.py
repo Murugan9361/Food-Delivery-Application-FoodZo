@@ -6,6 +6,7 @@ import random
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
+from django.core.cache import cache
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -15,7 +16,7 @@ from rest_framework.views import APIView
 from ..models import (
     Restaurant, MenuItem, ItemVariant, Addon, Order, OrderItem,
     Coupon, CouponUsage, Address, Favorite, Review, OrderEvent, Wallet,
-    WalletTransaction, Notification, Collection, SupportTicket
+    WalletTransaction, Notification, Collection, SupportTicket, CustomerProfile
 )
 from ..serializers import (
     RestaurantDetailSerializer, RestaurantListSerializer,
@@ -346,7 +347,7 @@ class RestaurantOffersView(APIView):
 
 
 class CouponValidateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCustomer]
 
     def post(self, request):
         code = request.data.get('code', '').strip().upper()
@@ -423,7 +424,7 @@ class CouponValidateView(APIView):
 
 
 class AddressListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCustomer]
 
     def get(self, request):
         addresses = Address.objects.filter(user=request.user).order_by('-is_default', '-id')
@@ -440,7 +441,7 @@ class AddressListCreateView(APIView):
 
 
 class AddressDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCustomer]
 
     def patch(self, request, pk):
         try:
@@ -465,7 +466,7 @@ class AddressDetailView(APIView):
 
 
 class FavoriteToggleView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCustomer]
 
     def post(self, request, restaurant_id):
         try:
@@ -481,7 +482,7 @@ class FavoriteToggleView(APIView):
 
 
 class FavoriteListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCustomer]
 
     def get(self, request):
         favs = Favorite.objects.filter(user=request.user).select_related('restaurant')
@@ -496,12 +497,22 @@ class OrderCreateView(APIView):
     def post(self, request):
         check_auto_cancel_orders()
 
-        # Check blocked customer (TC370)
-        if hasattr(request.user, 'customer_profile') and request.user.customer_profile.is_blocked:
-            reason = request.user.customer_profile.blocked_reason or 'Contact support for details.'
+        # Check blocked customer (TC370 & TC865)
+        cp = CustomerProfile.objects.filter(user=request.user).first()
+        if cp and cp.is_blocked:
+            reason = cp.blocked_reason or 'Contact support for details.'
             return Response({'detail': f'Your account has been blocked: {reason}'}, status=status.HTTP_403_FORBIDDEN)
 
-        serializer = OrderCreateSerializer(data=request.data)
+        # TC866: Double click protection (Idempotency key or rapid duplicate submission)
+        idemp_key = request.headers.get('Idempotency-Key') or request.data.get('idempotency_key')
+        if idemp_key:
+            cached_order_id = cache.get(f"order_idemp_{request.user.id}_{idemp_key}")
+            if cached_order_id:
+                existing = Order.objects.filter(id=cached_order_id).first()
+                if existing:
+                    return Response(OrderSerializer(existing, context={'request': request}).data, status=status.HTTP_200_OK)
+
+        serializer = OrderCreateSerializer(data=request.data, context={'request': request})
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -824,6 +835,9 @@ class OrderCreateView(APIView):
             'restaurant', 'delivery_partner'
         ).prefetch_related('items__menu_item', 'events', 'review').get(pk=order.pk)
 
+        if idemp_key:
+            cache.set(f"order_idemp_{request.user.id}_{idemp_key}", order.pk, timeout=60)
+
         return Response(OrderSerializer(full_order).data, status=status.HTTP_201_CREATED)
 
 
@@ -842,6 +856,9 @@ class OrderListView(APIView):
         result = paginator.paginate_queryset(orders, request)
         serializer = OrderSerializer(result, many=True)
         return paginator.get_paginated_response(serializer.data)
+
+    def post(self, request):
+        return OrderCreateView().post(request)
 
 
 class OrderDetailView(APIView):
@@ -1195,7 +1212,7 @@ class ProfileView(APIView):
 # Customer Wallet, Notifications, Collections, Support
 # -------------------------------------------------------------
 class WalletView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCustomer]
 
     def get(self, request):
         wallet, _ = Wallet.objects.get_or_create(user=request.user)
@@ -1277,7 +1294,7 @@ class SupportTicketView(APIView):
 
 
 class OrderOTPRegenerateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCustomer]
 
     def post(self, request, pk):
         from ..models import Order

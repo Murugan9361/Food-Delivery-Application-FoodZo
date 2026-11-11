@@ -12,7 +12,7 @@ from .models import (
 from .utils import haversine
 
 
-def calculate_rider_earning_components(order, custom_wait_minutes=None):
+def calculate_rider_earning_components(order, custom_wait_minutes=None, setting=None):
     """
     Computes rider earnings components according to the Swiggy/Zomato style formula:
     Base: Rs. 25
@@ -22,7 +22,7 @@ def calculate_rider_earning_components(order, custom_wait_minutes=None):
     Rain bonus: +Rs. 15 (admin switch)
     Tip: 100% of order.tip
     """
-    ps = PlatformSetting.get_settings()
+    ps = setting or PlatformSetting.get_settings()
     now = timezone.localtime(timezone.now())
 
     base_fare = Decimal(str(getattr(ps, 'rider_base_fare', 25.00) or 25.00))

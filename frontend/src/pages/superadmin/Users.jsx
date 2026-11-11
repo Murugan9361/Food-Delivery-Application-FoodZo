@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import {
   Users as UsersIcon, UserPlus, Search, Filter, Shield, ShieldAlert,
   Key, Power, RefreshCw, CheckCircle2, AlertCircle, X, ChevronRight,
-  Store, Bike, User, MapPin, Eye, ExternalLink, AlertTriangle
+  Store, Bike, User, MapPin, Eye, ExternalLink, AlertTriangle,
+  Trash2, RotateCcw, Info
 } from 'lucide-react';
 import api from '../../api';
 import toast from 'react-hot-toast';
@@ -13,6 +14,7 @@ const ROLE_TABS = [
   { id: 'RESTAURANT_OWNER', label: 'Restaurant Owners' },
   { id: 'RIDER', label: 'Riders' },
   { id: 'SUPER_ADMIN', label: 'Super Admins' },
+  { id: 'TRASH', label: 'Trash (Deleted)' },
 ];
 
 export default function Users() {
@@ -28,6 +30,14 @@ export default function Users() {
   const [editModalUser, setEditModalUser] = useState(null);
   const [resetModalUser, setResetModalUser] = useState(null);
   const [deactModalUser, setDeactModalUser] = useState(null);
+  const [deleteModalUser, setDeleteModalUser] = useState(null);
+  const [deleteReason, setDeleteReason] = useState('Account closure by admin');
+  const [deleting, setDeleting] = useState(false);
+  const [hardDeleteModalUser, setHardDeleteModalUser] = useState(null);
+  const [hardDeleteReason, setHardDeleteReason] = useState('Permanent purge requested');
+  const [hardDeleting, setHardDeleting] = useState(false);
+  const [viewModalUser, setViewModalUser] = useState(null);
+  const [loadingDetails, setLoadingDetails] = useState(false);
 
   // Create Form State
   const [createRole, setCreateRole] = useState('CUSTOMER');
@@ -74,8 +84,12 @@ export default function Users() {
     setLoading(true);
     try {
       const params = new URLSearchParams();
-      if (selectedRole !== 'ALL') params.set('role', selectedRole);
-      if (statusFilter !== 'all') params.set('status', statusFilter);
+      if (selectedRole === 'TRASH') {
+        params.set('status', 'deleted');
+      } else {
+        if (selectedRole !== 'ALL') params.set('role', selectedRole);
+        if (statusFilter !== 'all') params.set('status', statusFilter);
+      }
       if (searchQuery.trim()) params.set('search', searchQuery.trim());
 
       const res = await api.get(`superadmin/users/?${params.toString()}`);
@@ -254,9 +268,73 @@ export default function Users() {
       setEditModalUser(null);
       fetchUsers();
     } catch (err) {
-      toast.error('Failed to save updates');
+      const msg = err.response?.data?.detail || 'Failed to save updates';
+      toast.error(msg);
     } finally {
       setSavingEdit(false);
+    }
+  };
+
+  const handleDelete = async (e) => {
+    e.preventDefault();
+    if (!deleteReason.trim()) {
+      toast.error('A non-empty reason is required for deletion');
+      return;
+    }
+    setDeleting(true);
+    try {
+      await api.delete(`superadmin/users/${deleteModalUser.id}/?reason=${encodeURIComponent(deleteReason.trim())}`);
+      toast.success(`User ${deleteModalUser.username} moved to Trash.`);
+      setDeleteModalUser(null);
+      setDeleteReason('Account closure by admin');
+      fetchUsers();
+    } catch (err) {
+      const msg = err.response?.data?.detail || 'Failed to delete user';
+      toast.error(msg);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleRestore = async (u) => {
+    try {
+      await api.post(`superadmin/users/${u.id}/restore/`, {
+        reason: 'Restored from trash by super admin',
+      });
+      toast.success(`User ${u.username} restored successfully!`);
+      fetchUsers();
+    } catch (err) {
+      const msg = err.response?.data?.detail || 'Failed to restore user';
+      toast.error(msg);
+    }
+  };
+
+  const handleHardDelete = async (e) => {
+    e.preventDefault();
+    setHardDeleting(true);
+    try {
+      await api.delete(`superadmin/users/${hardDeleteModalUser.id}/hard-delete/?reason=${encodeURIComponent(hardDeleteReason.trim())}`);
+      toast.success(`User ${hardDeleteModalUser.username} permanently deleted.`);
+      setHardDeleteModalUser(null);
+      fetchUsers();
+    } catch (err) {
+      const msg = err.response?.data?.detail || 'Failed to permanently delete user';
+      toast.error(msg);
+    } finally {
+      setHardDeleting(false);
+    }
+  };
+
+  const openViewModal = async (u) => {
+    setViewModalUser(u);
+    setLoadingDetails(true);
+    try {
+      const res = await api.get(`superadmin/users/${u.id}/`);
+      setViewModalUser(res.data);
+    } catch {
+      // Keep initial user object if detail call fails
+    } finally {
+      setLoadingDetails(false);
     }
   };
 
@@ -366,6 +444,7 @@ export default function Users() {
             <option value="all">All Status</option>
             <option value="active">Active Only</option>
             <option value="deactivated">Deactivated Only</option>
+            <option value="deleted">Trash / Deleted Only</option>
           </select>
           <span style={{ fontSize: '0.82rem', color: 'var(--muted)', fontWeight: 600 }}>
             {totalCount} total
@@ -470,7 +549,11 @@ export default function Users() {
                     </td>
 
                     <td style={{ padding: '0.85rem 1rem' }}>
-                      {u.is_active ? (
+                      {u.is_deleted || selectedRole === 'TRASH' ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--muted)', fontWeight: 700, fontSize: '0.75rem', backgroundColor: 'rgba(100,116,139,0.12)', padding: '2px 8px', borderRadius: 4 }}>
+                          <Trash2 size={12} /> Deleted (In Trash)
+                        </span>
+                      ) : u.is_active ? (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#10B981', fontWeight: 700, fontSize: '0.75rem' }}>
                           <CheckCircle2 size={13} /> Active
                         </span>
@@ -482,49 +565,110 @@ export default function Users() {
                     </td>
 
                     <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.4rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.4rem', flexWrap: 'wrap' }}>
+                        {/* READ: View Details */}
                         <button
-                          onClick={() => openEditModal(u)}
+                          onClick={() => openViewModal(u)}
+                          title="View detailed profile"
                           style={{
-                            padding: '0.35rem 0.65rem', backgroundColor: 'transparent',
-                            border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)',
-                            fontSize: '0.76rem', fontWeight: 600, cursor: 'pointer'
-                          }}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          onClick={() => setResetModalUser(u)}
-                          style={{
-                            padding: '0.35rem 0.65rem', backgroundColor: 'transparent',
+                            padding: '0.35rem 0.6rem', backgroundColor: 'transparent',
                             border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)',
                             fontSize: '0.76rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3
                           }}
                         >
-                          <Key size={12} /> Reset PW
+                          <Eye size={12} /> View
                         </button>
-                        {u.is_active ? (
-                          <button
-                            onClick={() => setDeactModalUser(u)}
-                            style={{
-                              padding: '0.35rem 0.65rem', backgroundColor: 'rgba(225, 29, 72, 0.08)',
-                              color: '#E11D48', border: '1px solid rgba(225, 29, 72, 0.25)', borderRadius: 'var(--radius-sm)',
-                              fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer'
-                            }}
-                          >
-                            Deactivate
-                          </button>
+
+                        {/* If in Trash: Show Restore & Permanent Purge */}
+                        {u.is_deleted || selectedRole === 'TRASH' ? (
+                          <>
+                            <button
+                              onClick={() => handleRestore(u)}
+                              title="Restore account from Trash"
+                              style={{
+                                padding: '0.35rem 0.65rem', backgroundColor: 'rgba(16, 185, 129, 0.08)',
+                                color: '#10B981', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: 'var(--radius-sm)',
+                                fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3
+                              }}
+                            >
+                              <RotateCcw size={12} /> Restore
+                            </button>
+                            <button
+                              onClick={() => setHardDeleteModalUser(u)}
+                              title="Permanently erase record"
+                              style={{
+                                padding: '0.35rem 0.65rem', backgroundColor: 'rgba(225, 29, 72, 0.08)',
+                                color: '#E11D48', border: '1px solid rgba(225, 29, 72, 0.25)', borderRadius: 'var(--radius-sm)',
+                                fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3
+                              }}
+                            >
+                              <Trash2 size={12} /> Purge
+                            </button>
+                          </>
                         ) : (
-                          <button
-                            onClick={() => handleReactivate(u)}
-                            style={{
-                              padding: '0.35rem 0.65rem', backgroundColor: 'rgba(16, 185, 129, 0.08)',
-                              color: '#10B981', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: 'var(--radius-sm)',
-                              fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer'
-                            }}
-                          >
-                            Reactivate
-                          </button>
+                          <>
+                            {/* UPDATE: Edit profile */}
+                            <button
+                              onClick={() => openEditModal(u)}
+                              style={{
+                                padding: '0.35rem 0.65rem', backgroundColor: 'transparent',
+                                border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)',
+                                fontSize: '0.76rem', fontWeight: 600, cursor: 'pointer'
+                              }}
+                            >
+                              Edit
+                            </button>
+
+                            {/* UPDATE: Reset Password */}
+                            <button
+                              onClick={() => setResetModalUser(u)}
+                              style={{
+                                padding: '0.35rem 0.65rem', backgroundColor: 'transparent',
+                                border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)',
+                                fontSize: '0.76rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3
+                              }}
+                            >
+                              <Key size={12} /> Reset PW
+                            </button>
+
+                            {/* UPDATE: Deactivate or Reactivate */}
+                            {u.is_active ? (
+                              <button
+                                onClick={() => setDeactModalUser(u)}
+                                style={{
+                                  padding: '0.35rem 0.65rem', backgroundColor: 'rgba(225, 29, 72, 0.08)',
+                                  color: '#E11D48', border: '1px solid rgba(225, 29, 72, 0.25)', borderRadius: 'var(--radius-sm)',
+                                  fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer'
+                                }}
+                              >
+                                Deactivate
+                              </button>
+                            ) : (
+                              <button
+                                onClick={() => handleReactivate(u)}
+                                style={{
+                                  padding: '0.35rem 0.65rem', backgroundColor: 'rgba(16, 185, 129, 0.08)',
+                                  color: '#10B981', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: 'var(--radius-sm)',
+                                  fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer'
+                                }}
+                              >
+                                Reactivate
+                              </button>
+                            )}
+
+                            {/* DELETE: Soft Delete to Trash */}
+                            <button
+                              onClick={() => setDeleteModalUser(u)}
+                              title="Delete user account"
+                              style={{
+                                padding: '0.35rem 0.65rem', backgroundColor: 'rgba(225, 29, 72, 0.05)',
+                                color: '#E11D48', border: '1px solid rgba(225, 29, 72, 0.2)', borderRadius: 'var(--radius-sm)',
+                                fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3
+                              }}
+                            >
+                              <Trash2 size={12} /> Delete
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>
@@ -1114,6 +1258,205 @@ export default function Users() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE CONFIRMATION MODAL (SOFT DELETE) */}
+      {deleteModalUser && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.5)' }}>
+          <div style={{ width: 460, backgroundColor: 'var(--surface)', borderRadius: 'var(--radius-lg)', padding: '1.5rem', boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem', color: '#E11D48' }}>
+              <Trash2 size={24} />
+              <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800 }}>Move User to Trash</h3>
+            </div>
+            <p style={{ margin: '0 0 1rem', fontSize: '0.85rem', color: 'var(--ink)' }}>
+              Are you sure you want to soft-delete <strong>{deleteModalUser.username}</strong> ({deleteModalUser.role})?
+              Account access will be immediately deactivated and moved to Trash, while historical order and audit logs will remain intact.
+            </p>
+            <form onSubmit={handleDelete} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div>
+                <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '0.3rem' }}>Mandatory Audit Reason *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Account closure request or policy violation"
+                  value={deleteReason}
+                  onChange={(e) => setDeleteReason(e.target.value)}
+                  style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: 6, border: '1px solid var(--border)', backgroundColor: 'var(--bg)', color: 'var(--ink)' }}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setDeleteModalUser(null)}
+                  style={{ flex: 1, padding: '0.6rem', border: '1px solid var(--border)', backgroundColor: 'transparent', borderRadius: 6, fontWeight: 600, cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={deleting}
+                  style={{ flex: 1, padding: '0.6rem', border: 'none', backgroundColor: '#E11D48', color: '#fff', borderRadius: 6, fontWeight: 700, cursor: deleting ? 'not-allowed' : 'pointer' }}
+                >
+                  {deleting ? 'Moving to Trash...' : 'Confirm Delete'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* PERMANENT HARD DELETE MODAL */}
+      {hardDeleteModalUser && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.5)' }}>
+          <div style={{ width: 460, backgroundColor: 'var(--surface)', borderRadius: 'var(--radius-lg)', padding: '1.5rem', boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem', color: '#E11D48' }}>
+              <AlertTriangle size={24} />
+              <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800 }}>Permanently Erase User</h3>
+            </div>
+            <p style={{ margin: '0 0 1rem', fontSize: '0.85rem', color: 'var(--ink)' }}>
+              Permanently purge <strong>{hardDeleteModalUser.username}</strong> from the database?
+              <span style={{ display: 'block', marginTop: '0.5rem', color: '#E11D48', fontWeight: 600 }}>
+                ⚠️ Warning: This action cannot be undone. Users with existing order or transaction records cannot be permanently purged to protect financial integrity.
+              </span>
+            </p>
+            <form onSubmit={handleHardDelete} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div>
+                <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '0.3rem' }}>Audit Reason for Permanent Purge *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. GDPR Right to be Forgotten compliance"
+                  value={hardDeleteReason}
+                  onChange={(e) => setHardDeleteReason(e.target.value)}
+                  style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: 6, border: '1px solid var(--border)', backgroundColor: 'var(--bg)', color: 'var(--ink)' }}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setHardDeleteModalUser(null)}
+                  style={{ flex: 1, padding: '0.6rem', border: '1px solid var(--border)', backgroundColor: 'transparent', borderRadius: 6, fontWeight: 600, cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={hardDeleting}
+                  style={{ flex: 1, padding: '0.6rem', border: 'none', backgroundColor: '#E11D48', color: '#fff', borderRadius: 6, fontWeight: 700, cursor: hardDeleting ? 'not-allowed' : 'pointer' }}
+                >
+                  {hardDeleting ? 'Purging...' : 'Permanently Purge'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* USER DETAILS MODAL (READ / VIEW) */}
+      {viewModalUser && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.5)' }}>
+          <div style={{ width: 560, maxHeight: '90vh', overflowY: 'auto', backgroundColor: 'var(--surface)', borderRadius: 'var(--radius-lg)', padding: '1.75rem', boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem', borderBottom: '1px solid var(--border)', paddingBottom: '0.85rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div
+                  style={{
+                    width: 44, height: 44, borderRadius: '50%',
+                    backgroundColor: viewModalUser.role === 'SUPER_ADMIN' ? '#E11D48' : viewModalUser.role === 'RESTAURANT_OWNER' ? 'var(--primary)' : viewModalUser.role === 'RIDER' ? '#0EA5E9' : '#10B981',
+                    color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontWeight: 800, fontSize: '1rem'
+                  }}
+                >
+                  {viewModalUser.role === 'SUPER_ADMIN' ? <Shield size={22} /> : viewModalUser.role === 'RESTAURANT_OWNER' ? <Store size={22} /> : viewModalUser.role === 'RIDER' ? <Bike size={22} /> : <User size={22} />}
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    {viewModalUser.username}
+                    <span style={{ fontSize: '0.72rem', padding: '2px 8px', borderRadius: 4, textTransform: 'uppercase', backgroundColor: 'rgba(0,0,0,0.06)' }}>
+                      #{viewModalUser.id}
+                    </span>
+                  </h3>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginTop: 2 }}>{viewModalUser.full_name || 'No name provided'}</div>
+                </div>
+              </div>
+              <button onClick={() => setViewModalUser(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}><X size={20} /></button>
+            </div>
+
+            {loadingDetails && (
+              <div style={{ padding: '1rem', textAlign: 'center', color: 'var(--muted)', fontSize: '0.85rem' }}>Loading full profile...</div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', marginBottom: '1.25rem' }}>
+              <div style={{ backgroundColor: 'var(--bg)', padding: '0.75rem', borderRadius: 8 }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 700 }}>Role & Authority</div>
+                <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#E11D48', marginTop: 2 }}>{viewModalUser.role}</div>
+              </div>
+              <div style={{ backgroundColor: 'var(--bg)', padding: '0.75rem', borderRadius: 8 }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 700 }}>Account Status</div>
+                <div style={{ fontSize: '0.95rem', fontWeight: 800, color: viewModalUser.is_deleted ? 'var(--muted)' : viewModalUser.is_active ? '#10B981' : '#E11D48', marginTop: 2 }}>
+                  {viewModalUser.is_deleted ? 'Soft-deleted (Trash)' : viewModalUser.is_active ? 'Active' : 'Deactivated'}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.35rem 0', borderBottom: '1px solid var(--border)' }}>
+                <span style={{ color: 'var(--muted)' }}>Email</span>
+                <span style={{ fontWeight: 600 }}>{viewModalUser.email || '—'}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.35rem 0', borderBottom: '1px solid var(--border)' }}>
+                <span style={{ color: 'var(--muted)' }}>Phone</span>
+                <span style={{ fontWeight: 600 }}>{viewModalUser.phone || '—'}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.35rem 0', borderBottom: '1px solid var(--border)' }}>
+                <span style={{ color: 'var(--muted)' }}>Date Joined</span>
+                <span style={{ fontWeight: 600 }}>{viewModalUser.date_joined ? new Date(viewModalUser.date_joined).toLocaleDateString() : '—'}</span>
+              </div>
+
+              {viewModalUser.restaurant && (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.35rem 0', borderBottom: '1px solid var(--border)' }}>
+                    <span style={{ color: 'var(--muted)' }}>Restaurant</span>
+                    <span style={{ fontWeight: 700 }}>{viewModalUser.restaurant.name}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.35rem 0', borderBottom: '1px solid var(--border)' }}>
+                    <span style={{ color: 'var(--muted)' }}>Cuisine & Address</span>
+                    <span style={{ fontWeight: 500 }}>{viewModalUser.restaurant.cuisine} · {viewModalUser.restaurant.address}</span>
+                  </div>
+                </>
+              )}
+
+              {viewModalUser.rider && (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.35rem 0', borderBottom: '1px solid var(--border)' }}>
+                    <span style={{ color: 'var(--muted)' }}>Vehicle</span>
+                    <span style={{ fontWeight: 700 }}>{viewModalUser.rider.vehicle_type} ({viewModalUser.rider.vehicle_number || 'N/A'})</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.35rem 0', borderBottom: '1px solid var(--border)' }}>
+                    <span style={{ color: 'var(--muted)' }}>Deliveries & Rating</span>
+                    <span style={{ fontWeight: 600 }}>{viewModalUser.rider.total_completed_orders || 0} deliveries · ★ {viewModalUser.rider.rating || '5.0'}</span>
+                  </div>
+                </>
+              )}
+
+              {viewModalUser.customer && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.35rem 0', borderBottom: '1px solid var(--border)' }}>
+                  <span style={{ color: 'var(--muted)' }}>Default Address</span>
+                  <span style={{ fontWeight: 500 }}>{viewModalUser.customer.default_address || 'None'}</span>
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>
+              <button
+                type="button"
+                onClick={() => setViewModalUser(null)}
+                style={{ padding: '0.55rem 1.25rem', border: '1px solid var(--border)', backgroundColor: 'transparent', borderRadius: 6, fontWeight: 600, cursor: 'pointer' }}
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

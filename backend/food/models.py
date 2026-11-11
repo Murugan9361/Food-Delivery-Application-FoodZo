@@ -820,6 +820,7 @@ class PlatformSetting(models.Model):
     rider_rain_bonus = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('15.00'))
     rain_bonus_enabled = models.BooleanField(default=False)
     cash_in_hand_limit = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('2000.00'))
+    rider_feed_radius_km = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('5.00'))
     updated_at = models.DateTimeField(auto_now=True)
 
     @classmethod
@@ -1107,6 +1108,38 @@ class ReservedUsername(models.Model):
 
     def __str__(self):
         return self.username
+
+
+class RiderOrderView(models.Model):
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='rider_views')
+    rider = models.ForeignKey(User, on_delete=models.CASCADE, related_name='order_views')
+    first_seen_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ('order', 'rider')
+        indexes = [
+            models.Index(fields=['order', 'rider']),
+            models.Index(fields=['first_seen_at']),
+        ]
+
+    def __str__(self):
+        return f"Order #{self.order_id} seen by {self.rider.username} at {self.first_seen_at}"
+
+
+class RiderOrderSkip(models.Model):
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='rider_skips')
+    rider = models.ForeignKey(User, on_delete=models.CASCADE, related_name='order_skips')
+    skipped_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ('order', 'rider')
+        indexes = [
+            models.Index(fields=['order', 'rider']),
+        ]
+
+    def __str__(self):
+        return f"Order #{self.order_id} skipped by {self.rider.username}"
+
 
 
 

@@ -199,3 +199,30 @@ ngrok http 8000
 ngrok http 5173
 ```
 Ensure `ALLOWED_HOSTS = ['*']` is set in `backend/config/settings.py` and access the HTTPS frontend URL on your mobile browser.
+
+---
+
+## 🔍 Order Flow Tracer & Verification (H1..H10)
+
+FoodZo includes an enterprise-grade Order Flow Tracer that audits every hop in the lifecycle from placement to post-delivery while preserving complete privacy (never leaking raw OTP, passwords, or phone numbers):
+
+- **CLI Management Command**:
+  ```powershell
+  python manage.py trace_order <order_id>
+  ```
+  *(Omitting `<order_id>` prints system readiness, owner store status, and rider feed eligibility).*
+
+- **Super Admin Order Inspection**:
+  - Live API: `GET /api/superadmin/orders/<id>/trace/`
+  - UI Drawer: Super Admin `Live Orders` drawer features an **Inspect Order Flow Trace (H1..H10)** button with modal status badges and rider feed breakdown.
+
+- **Automated Test Suites**:
+  - TC859–TC917 Hop-by-hop full lifecycle tests:
+    ```powershell
+    python manage.py test food.tests.test_order_flow_hops
+    ```
+  - TC826–TC858 Rider Live Feed tests:
+    ```powershell
+    python manage.py test food.tests.test_rider_feed
+    ```
+

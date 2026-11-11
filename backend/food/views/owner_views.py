@@ -534,9 +534,9 @@ class OwnerOrderReadyView(APIView):
         except Order.DoesNotExist:
             return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        if order.status != 'PREPARING':
+        if order.status not in ['ACCEPTED', 'PREPARING']:
             return Response(
-                {'detail': f'Conflict: Order #{order.id} is in {order.status} state, must be PREPARING to mark ready.'},
+                {'detail': f'Conflict: Order #{order.id} is in {order.status} state, must be ACCEPTED or PREPARING to mark ready.'},
                 status=status.HTTP_409_CONFLICT
             )
 
@@ -563,7 +563,29 @@ class OwnerOrderReadyView(APIView):
                 order=order
             )
 
+        # Trigger auto-dispatch wave 1 if no rider assigned yet
+        if order.delivery_partner is None:
+            from ..dispatch import dispatch_order_wave
+            dispatch_order_wave(order, wave=1)
+
         return Response({'status': 'READY', 'delivery_otp': order.delivery_otp})
+
+
+class OwnerOrderStatusView(APIView):
+    """POST /api/owner/orders/<pk>/status/ - dispatches to preparing/ready/accepted/rejected"""
+    permission_classes = [IsApprovedRestaurantOwner]
+
+    def post(self, request, pk):
+        new_status = request.data.get('status', '').upper()
+        if new_status == 'PREPARING':
+            return OwnerOrderPreparingView().post(request, pk)
+        elif new_status == 'READY':
+            return OwnerOrderReadyView().post(request, pk)
+        elif new_status == 'ACCEPTED':
+            return OwnerOrderAcceptView().post(request, pk)
+        elif new_status == 'REJECTED':
+            return OwnerOrderRejectView().post(request, pk)
+        return Response({'detail': f'Invalid status {new_status}'}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class OwnerOrderDispatchView(APIView):

@@ -21,6 +21,25 @@ export default function Orders() {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [orderTimeline, setOrderTimeline] = useState([]);
 
+  // Trace Flow State
+  const [traceModalOpen, setTraceModalOpen] = useState(false);
+  const [traceLoading, setTraceLoading] = useState(false);
+  const [traceData, setTraceData] = useState(null);
+
+  const openOrderTrace = async (order) => {
+    setSelectedOrder(order);
+    setTraceModalOpen(true);
+    setTraceLoading(true);
+    try {
+      const res = await api.get(`superadmin/orders/${order.id}/trace/`);
+      setTraceData(res.data);
+    } catch {
+      toast.error('Failed to load order trace.');
+    } finally {
+      setTraceLoading(false);
+    }
+  };
+
   // Actions
   const [actionType, setActionType] = useState(null); // 'cancel' | 'force-complete' | 'reassign'
   const [actionReason, setActionReason] = useState('');
@@ -249,6 +268,9 @@ export default function Orders() {
                     </td>
                     <td style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>
                       <div style={{ display: 'inline-flex', gap: '0.4rem' }}>
+                        <Button variant="outline" size="sm" onClick={() => openOrderTrace(o)}>
+                          Trace
+                        </Button>
                         <Button variant="outline" size="sm" onClick={() => openOrderDetails(o)}>
                           Timeline
                         </Button>
@@ -322,6 +344,17 @@ export default function Orders() {
               )}
             </div>
 
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: '0.75rem' }}>
+              <Button
+                variant="outline"
+                size="sm"
+                style={{ width: '100%' }}
+                onClick={() => openOrderTrace(selectedOrder)}
+              >
+                Inspect Order Flow Trace (H1..H10)
+              </Button>
+            </div>
+
             {selectedOrder.status === 'OUT_FOR_DELIVERY' && (
               <div style={{ borderTop: '1px solid var(--border)', paddingTop: '0.75rem' }}>
                 <Button
@@ -338,6 +371,75 @@ export default function Orders() {
               </div>
             )}
           </div>
+        </Modal>
+      )}
+
+      {/* Trace Flow Modal */}
+      {traceModalOpen && selectedOrder && (
+        <Modal
+          open={true}
+          onClose={() => {
+            setTraceModalOpen(false);
+            setTraceData(null);
+          }}
+          title={`Order #${selectedOrder.id} Flow Tracer (H1..H10)`}
+        >
+          {traceLoading ? (
+            <div style={{ textAlign: 'center', padding: '2rem' }}>Loading trace...</div>
+          ) : !traceData ? (
+            <div style={{ textAlign: 'center', padding: '1rem' }}>No trace data available.</div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxHeight: '75vh', overflowY: 'auto' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.6rem 0.75rem', backgroundColor: 'var(--bg)', borderRadius: 'var(--radius-sm)' }}>
+                <span style={{ fontWeight: 700, fontSize: '0.85rem' }}>Overall Flow Status:</span>
+                <Badge variant={traceData.overall_status === 'PASS' ? 'success' : traceData.overall_status === 'FAIL' ? 'danger' : 'primary'}>
+                  {traceData.overall_status}
+                </Badge>
+              </div>
+
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', fontSize: '0.8rem', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '2px solid var(--border)', textAlign: 'left' }}>
+                      <th style={{ padding: '0.4rem 0.6rem' }}>Hop</th>
+                      <th style={{ padding: '0.4rem 0.6rem' }}>Step</th>
+                      <th style={{ padding: '0.4rem 0.6rem' }}>Status</th>
+                      <th style={{ padding: '0.4rem 0.6rem' }}>Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {traceData.hops?.map((h) => (
+                      <tr key={h.hop} style={{ borderBottom: '1px solid var(--border)' }}>
+                        <td style={{ padding: '0.4rem 0.6rem', fontWeight: 800 }}>{h.hop}</td>
+                        <td style={{ padding: '0.4rem 0.6rem', fontWeight: 600 }}>{h.name}</td>
+                        <td style={{ padding: '0.4rem 0.6rem' }}>
+                          <Badge variant={h.status === 'PASS' ? 'success' : h.status === 'FAIL' ? 'danger' : 'primary'}>
+                            {h.status}
+                          </Badge>
+                        </td>
+                        <td style={{ padding: '0.4rem 0.6rem', fontSize: '0.75rem', color: 'var(--ink)' }}>{h.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {traceData.riders_feed_breakdown?.length > 0 && (
+                <div>
+                  <h4 style={{ fontSize: '0.82rem', fontWeight: 800, margin: '0.5rem 0 0.25rem 0' }}>Rider Feed Breakdown:</h4>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                    {traceData.riders_feed_breakdown.map((rb, idx) => (
+                      <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.75rem', padding: '0.3rem 0.5rem', backgroundColor: 'var(--bg)', borderRadius: 'var(--radius-sm)' }}>
+                        <span style={{ fontWeight: 700 }}>{rb.rider}</span>
+                        <Badge variant={rb.status === 'VISIBLE' ? 'success' : 'neutral'}>{rb.status}</Badge>
+                        <span style={{ color: 'var(--muted)', marginLeft: 'auto' }}>{rb.reason}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </Modal>
       )}
 

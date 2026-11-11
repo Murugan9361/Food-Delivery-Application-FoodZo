@@ -44,8 +44,14 @@ def mask_phone(phone):
 
 
 def require_reason(request):
-    """Ensure non-empty reason string in request.data."""
-    reason = str(request.data.get('reason', '')).strip()
+    """Ensure non-empty reason string in request.data or request.query_params."""
+    data_reason = ''
+    if hasattr(request, 'data') and isinstance(request.data, dict):
+        data_reason = request.data.get('reason', '')
+    query_reason = ''
+    if hasattr(request, 'query_params'):
+        query_reason = request.query_params.get('reason', '')
+    reason = str(data_reason or query_reason or '').strip()
     if not reason:
         return None, Response({'detail': 'A non-empty reason is required for this action.'}, status=status.HTTP_400_BAD_REQUEST)
     return reason, None
@@ -1114,6 +1120,16 @@ class SuperAdminOrderDetailView(APIView):
             for off in o.delivery_offers.all().order_by('-created_at')
         ]
 
+        from food.models import RiderOrderView
+        rider_views = [
+            {
+                'rider_id': rv.rider_id,
+                'rider_name': rv.rider.username,
+                'first_seen_at': rv.first_seen_at.isoformat(),
+            }
+            for rv in RiderOrderView.objects.filter(order=o).select_related('rider').order_by('first_seen_at')
+        ]
+
         return Response({
             'id': o.id,
             'status': o.status,
@@ -1146,8 +1162,26 @@ class SuperAdminOrderDetailView(APIView):
             'timeline': timeline,
             'events': timeline,
             'offers': offers,
+            'visible_to_riders_count': len(rider_views),
+            'visible_to_riders': rider_views,
+            'visible_riders_label': f"Visible to {len(rider_views)} riders",
             'created_at': o.created_at.isoformat(),
         })
+
+
+class SuperAdminOrderTraceView(APIView):
+    """Returns hop-by-hop (H1..H10) trace for an order (Super Admin only)."""
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request, pk):
+        try:
+            o = Order.objects.get(pk=pk)
+        except Order.DoesNotExist:
+            return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        from food.order_tracer import trace_order_flow
+        trace_data = trace_order_flow(o)
+        return Response(trace_data, status=status.HTTP_200_OK)
 
 
 class SuperAdminOrderReassignView(APIView):
@@ -1830,6 +1864,8 @@ class SuperAdminSettingsView(APIView):
             'default_dispatch_radius_km': float(ps.default_dispatch_radius_km),
             'offer_expiry_seconds': ps.offer_expiry_seconds,
             'auto_cancel_minutes': ps.auto_cancel_minutes,
+            'rider_feed_radius_km': float(getattr(ps, 'rider_feed_radius_km', 5.0) or 5.0),
+            'RIDER_FEED_RADIUS_KM': float(getattr(ps, 'rider_feed_radius_km', 5.0) or 5.0),
         })
 
     def patch(self, request):
@@ -1871,6 +1907,10 @@ class SuperAdminSettingsView(APIView):
                 if ac <= 0:
                     return Response({'detail': "auto_cancel_minutes must be positive."}, status=status.HTTP_400_BAD_REQUEST)
                 ps.auto_cancel_minutes = ac
+
+            if 'rider_feed_radius_km' in request.data or 'RIDER_FEED_RADIUS_KM' in request.data:
+                feed_rad = Decimal(str(request.data.get('rider_feed_radius_km') or request.data.get('RIDER_FEED_RADIUS_KM')))
+                ps.rider_feed_radius_km = feed_rad
 
             ps.save()
         except (ValueError, TypeError) as e:
@@ -1921,7 +1961,24 @@ class SuperAdminAnnouncementView(APIView):
 class SuperAdminSupportTicketView(APIView):
     permission_classes = [IsSuperAdmin]
 
-    def get(self, request):
+    def get(self, request, pk=None):
+        if pk:
+            try:
+                t = SupportTicket.objects.select_related('user', 'order', 'assigned_to').get(pk=pk)
+                return Response({
+                    'id': t.id,
+                    'user': t.user.username,
+                    'order_id': t.order_id,
+                    'issue_type': t.issue_type,
+                    'message': t.message,
+                    'status': t.status,
+                    'admin_reply': t.admin_reply,
+                    'assigned_to': t.assigned_to.username if t.assigned_to else None,
+                    'created_at': t.created_at.isoformat(),
+                })
+            except SupportTicket.DoesNotExist:
+                return Response({'detail': 'Ticket not found.'}, status=status.HTTP_404_NOT_FOUND)
+
         qs = SupportTicket.objects.all().select_related('user', 'order', 'assigned_to').order_by('-created_at')
         status_param = request.query_params.get('status')
         if status_param:
@@ -3357,6 +3414,8 @@ class SuperAdminPlatformSettingsView(APIView):
             'rider_rain_bonus': float(ps.rider_rain_bonus),
             'rain_bonus_enabled': bool(ps.rain_bonus_enabled),
             'cash_in_hand_limit': float(ps.cash_in_hand_limit),
+            'rider_feed_radius_km': float(getattr(ps, 'rider_feed_radius_km', 5.0)),
+            'RIDER_FEED_RADIUS_KM': float(getattr(ps, 'rider_feed_radius_km', 5.0)),
         })
 
     def patch(self, request):
@@ -3373,8 +3432,10 @@ class SuperAdminPlatformSettingsView(APIView):
             'rider_base_fare', 'rider_rate_per_km',
             'rider_waiting_rate_per_min', 'rider_max_waiting_pay',
             'rider_peak_bonus', 'rider_rain_bonus', 'cash_in_hand_limit',
-            'delivery_fee_base', 'platform_fee'
+            'delivery_fee_base', 'platform_fee', 'rider_feed_radius_km'
         ]
+        if 'RIDER_FEED_RADIUS_KM' in request.data and 'rider_feed_radius_km' not in request.data:
+            request.data['rider_feed_radius_km'] = request.data['RIDER_FEED_RADIUS_KM']
         for f in fields:
             if f in request.data:
                 val = request.data[f]
@@ -3662,7 +3723,13 @@ class SuperAdminDisposableDomainView(APIView):
     """GET, POST /api/superadmin/disposable-domains/"""
     permission_classes = [IsSuperAdmin]
 
-    def get(self, request):
+    def get(self, request, pk=None):
+        if pk:
+            try:
+                d = DisposableDomain.objects.get(pk=pk)
+                return Response({'id': d.id, 'domain': d.domain, 'reason': d.reason, 'created_at': d.created_at.isoformat() if d.created_at else None})
+            except DisposableDomain.DoesNotExist:
+                return Response({'detail': 'Domain not found.'}, status=status.HTTP_404_NOT_FOUND)
         domains = DisposableDomain.objects.all().order_by('domain')
         return Response([{
             'id': d.id,
@@ -3671,7 +3738,7 @@ class SuperAdminDisposableDomainView(APIView):
             'created_at': d.created_at.isoformat() if d.created_at else None,
         } for d in domains])
 
-    def post(self, request):
+    def post(self, request, pk=None):
         domain = request.data.get('domain', '').strip().lower()
         if not domain or '.' not in domain:
             return Response({'detail': 'Valid domain name is required.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -3691,7 +3758,13 @@ class SuperAdminReservedUsernameView(APIView):
     """GET, POST /api/superadmin/reserved-usernames/"""
     permission_classes = [IsSuperAdmin]
 
-    def get(self, request):
+    def get(self, request, pk=None):
+        if pk:
+            try:
+                u = ReservedUsername.objects.get(pk=pk)
+                return Response({'id': u.id, 'username': u.username, 'reason': u.reason, 'created_at': u.created_at.isoformat() if u.created_at else None})
+            except ReservedUsername.DoesNotExist:
+                return Response({'detail': 'Username not found.'}, status=status.HTTP_404_NOT_FOUND)
         unames = ReservedUsername.objects.all().order_by('username')
         return Response([{
             'id': u.id,
@@ -3700,7 +3773,7 @@ class SuperAdminReservedUsernameView(APIView):
             'created_at': u.created_at.isoformat() if u.created_at else None,
         } for u in unames])
 
-    def post(self, request):
+    def post(self, request, pk=None):
         username = request.data.get('username', '').strip().lower()
         if not username:
             return Response({'detail': 'Username is required.'}, status=status.HTTP_400_BAD_REQUEST)

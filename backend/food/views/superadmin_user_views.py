@@ -482,8 +482,8 @@ class SuperAdminUserDetailView(APIView):
 
         # Status history from audit log
         history_qs = AuditLog.objects.filter(
-            target_model='User',
-            target_id=u.id
+            target_type='User',
+            target_id=str(u.id)
         ).order_by('-created_at')[:10]
         status_history = [
             {

@@ -26,6 +26,9 @@ from food.views.rider_views import (
     RiderCashView, RiderRatingsView, RiderDemandZonesView, RiderSOSView,
     RiderSupportTicketView
 )
+from food.views.rider_feed_views import (
+    RiderIncomingOrdersView, RiderIncomingOrderAcceptView, RiderIncomingOrderSkipView
+)
 from food.views.delivery_views import (
     DeliveryOnlineToggleView, AvailableOrdersView, AcceptOrderView,
     DeliveryMyOrdersView, DeliveryStatusView, DeliveryLocationView,
@@ -37,7 +40,7 @@ from food.views.owner_views import (
     OwnerCategoryView, OwnerCategoryDetailView, OwnerCategoryReorderView,
     OwnerItemView, OwnerItemDetailView, OwnerItemToggleView, OwnerBulkAvailabilityView,
     OwnerOrderListView, OwnerOrderAcceptView, OwnerOrderRejectView,
-    OwnerOrderPreparingView, OwnerOrderReadyView, OwnerOrderExportView,
+    OwnerOrderPreparingView, OwnerOrderReadyView, OwnerOrderStatusView, OwnerOrderExportView,
     OwnerAnalyticsView, OwnerCouponView, OwnerCouponDetailView,
     OwnerReviewView, OwnerReviewReplyView, OwnerSettlementView,
     OwnerOrderDispatchView
@@ -51,7 +54,7 @@ from food.views.superadmin_views import (
     SuperAdminRiderListView, SuperAdminRiderDetailView, SuperAdminRiderApproveView,
     SuperAdminRiderRejectView, SuperAdminRiderSuspendView, SuperAdminRiderReactivateView,
     SuperAdminRiderForceOfflineView, SuperAdminRevealPhoneView,
-    SuperAdminOrderListView, SuperAdminOrderDetailView, SuperAdminOrderReassignView,
+    SuperAdminOrderListView, SuperAdminOrderDetailView, SuperAdminOrderTraceView, SuperAdminOrderReassignView,
     SuperAdminOrderCancelView, SuperAdminOrderForceStatusView,
     SuperAdminOrderForceCompleteView,
     SuperAdminCustomerListView, SuperAdminCustomerDetailView, SuperAdminCustomerBlockView,
@@ -162,6 +165,9 @@ urlpatterns = [
     path('rider/onboarding/documents/', RiderOnboardingDocumentsView.as_view(), name='rider-onboarding-documents'),
     path('rider/status/', RiderStatusView.as_view(), name='rider-status'),
     path('rider/heartbeat/', RiderHeartbeatView.as_view(), name='rider-heartbeat'),
+    path('rider/incoming/', RiderIncomingOrdersView.as_view(), name='rider-incoming-feed'),
+    path('rider/incoming/<int:pk>/accept/', RiderIncomingOrderAcceptView.as_view(), name='rider-incoming-accept'),
+    path('rider/incoming/<int:pk>/skip/', RiderIncomingOrderSkipView.as_view(), name='rider-incoming-skip'),
     path('rider/offers/', RiderOffersView.as_view(), name='rider-offers'),
     path('rider/offers/<int:pk>/accept/', RiderOfferAcceptView.as_view(), name='rider-offer-accept'),
     path('rider/offers/<int:pk>/decline/', RiderOfferDeclineView.as_view(), name='rider-offer-decline'),
@@ -211,10 +217,12 @@ urlpatterns = [
     path('owner/items/<int:pk>/toggle/', OwnerItemToggleView.as_view(), name='owner-item-toggle'),
     path('owner/items/bulk-availability/', OwnerBulkAvailabilityView.as_view(), name='owner-bulk-availability'),
     path('owner/orders/', OwnerOrderListView.as_view(), name='owner-orders'),
+    path('owner/orders/live/', OwnerOrderListView.as_view(), name='owner-orders-live'),
     path('owner/orders/<int:pk>/accept/', OwnerOrderAcceptView.as_view(), name='owner-order-accept'),
     path('owner/orders/<int:pk>/reject/', OwnerOrderRejectView.as_view(), name='owner-order-reject'),
     path('owner/orders/<int:pk>/preparing/', OwnerOrderPreparingView.as_view(), name='owner-order-preparing'),
     path('owner/orders/<int:pk>/ready/', OwnerOrderReadyView.as_view(), name='owner-order-ready'),
+    path('owner/orders/<int:pk>/status/', OwnerOrderStatusView.as_view(), name='owner-order-status'),
     path('owner/orders/<int:pk>/riders/', OwnerOrderRidersView.as_view(), name='owner-order-riders'),
     path('owner/orders/<int:pk>/dispatch/', OwnerOrderDispatchView.as_view(), name='owner-order-dispatch'),
     path('owner/orders/export/', OwnerOrderExportView.as_view(), name='owner-orders-export'),
@@ -262,6 +270,7 @@ urlpatterns = [
     # Orders & Intervention
     path('superadmin/orders/', SuperAdminOrderListView.as_view(), name='superadmin-orders'),
     path('superadmin/orders/<int:pk>/', SuperAdminOrderDetailView.as_view(), name='superadmin-order-detail'),
+    path('superadmin/orders/<int:pk>/trace/', SuperAdminOrderTraceView.as_view(), name='superadmin-order-trace'),
     path('superadmin/orders/<int:pk>/reassign-rider/', SuperAdminOrderReassignView.as_view(), name='superadmin-order-reassign'),
     path('superadmin/orders/<int:pk>/cancel/', SuperAdminOrderCancelView.as_view(), name='superadmin-order-cancel'),
     path('superadmin/orders/<int:pk>/force-status/', SuperAdminOrderForceStatusView.as_view(), name='superadmin-order-force-status'),

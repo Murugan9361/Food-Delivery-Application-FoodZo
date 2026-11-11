@@ -507,9 +507,9 @@ class DeliveryLocationView(APIView):
                     order=order
                 )
 
-        # TC285: Customer and owner alert rider arrived at destination (sent once)
+        # TC285 & TC892: Customer and owner alert rider arrived at destination (120m, sent once)
         if order.status == 'OUT_FOR_DELIVERY' and not order.alert_rider_arrived_customer:
-            if dist_to_cust <= 100:
+            if dist_to_cust <= 120:
                 order.alert_rider_arrived_customer = True
                 update_fields.append('alert_rider_arrived_customer')
                 Notification.objects.create(

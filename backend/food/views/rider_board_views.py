@@ -401,13 +401,14 @@ class SuperAdminRiderPhoneRevealView(APIView):
     """
     permission_classes = [IsSuperAdmin]
 
-    def post(self, request, pk):
+    def post(self, request, pk, rider_id=None, *args, **kwargs):
         reason, err = require_reason(request)
         if err:
             return err
 
+        target_rider_id = rider_id or pk
         try:
-            rider = User.objects.select_related('profile').get(pk=pk)
+            rider = User.objects.select_related('profile').get(pk=target_rider_id)
         except User.DoesNotExist:
             return Response({'detail': 'Rider not found.'}, status=status.HTTP_404_NOT_FOUND)
 
