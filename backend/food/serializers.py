@@ -743,6 +743,9 @@ class OwnerMenuItemSerializer(serializers.ModelSerializer):
         if menu_category and restaurant and menu_category.restaurant_id != restaurant.id:
             raise serializers.ValidationError({'menu_category': 'Category belongs to a different restaurant.'})
 
+        if menu_category:
+            attrs['category'] = menu_category.name
+
         return attrs
 
 

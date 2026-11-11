@@ -233,6 +233,9 @@ class OwnerItemView(APIView):
         serializer = OwnerMenuItemSerializer(data=request.data, context={'request': request, 'restaurant': r})
         if serializer.is_valid():
             item = serializer.save(restaurant=r)
+            if item.menu_category and (not item.category or item.category == 'Main Course'):
+                item.category = item.menu_category.name
+                item.save(update_fields=['category'])
             # Handle variants
             variants = request.data.get('variants', [])
             if isinstance(variants, str):
@@ -242,7 +245,11 @@ class OwnerItemView(APIView):
                 except Exception:
                     variants = []
             for v in variants:
-                ItemVariant.objects.create(menu_item=item, name=v['name'], price=v['price'])
+                if isinstance(v, dict) and v.get('name') and v.get('price') is not None:
+                    try:
+                        ItemVariant.objects.create(menu_item=item, name=str(v['name']).strip(), price=v['price'])
+                    except Exception:
+                        pass
             return Response(OwnerMenuItemSerializer(item, context={'request': request}).data, status=201)
         return Response(serializer.errors, status=400)
 
@@ -272,8 +279,26 @@ class OwnerItemDetailView(APIView):
         r = get_owner_restaurant(request.user)
         s = OwnerMenuItemSerializer(item, data=request.data, partial=True, context={'request': request, 'restaurant': r})
         if s.is_valid():
-            s.save()
-            return Response(s.data)
+            item = s.save()
+            if item.menu_category and (not item.category or item.category == 'Main Course'):
+                item.category = item.menu_category.name
+                item.save(update_fields=['category'])
+            if 'variants' in request.data:
+                variants = request.data.get('variants', [])
+                if isinstance(variants, str):
+                    import json
+                    try:
+                        variants = json.loads(variants)
+                    except Exception:
+                        variants = []
+                item.variants.all().delete()
+                for v in variants:
+                    if isinstance(v, dict) and v.get('name') and v.get('price') is not None:
+                        try:
+                            ItemVariant.objects.create(menu_item=item, name=str(v['name']).strip(), price=v['price'])
+                        except Exception:
+                            pass
+            return Response(OwnerMenuItemSerializer(item, context={'request': request}).data)
         return Response(s.errors, status=400)
 
     def delete(self, request, pk):

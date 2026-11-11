@@ -60,6 +60,23 @@ class MenuManagementTests(TestCase):
         dish.refresh_from_db()
         self.assertEqual(dish.price, Decimal('199.00'))
 
+    def test_TC042b_edit_dish_with_variants(self):
+        dish = make_item(self.restaurant, name='Paneer Tikka', price='200.00')
+        ItemVariant.objects.create(menu_item=dish, name='Regular', price=Decimal('200.00'))
+        payload = {
+            'variants': [
+                {'name': 'Half', 'price': '120.00'},
+                {'name': 'Full', 'price': '220.00'}
+            ]
+        }
+        resp = self.client.patch(f'/api/owner/items/{dish.id}/', payload, format='json', **self.headers)
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        dish.refresh_from_db()
+        variants = list(dish.variants.values_list('name', 'price'))
+        self.assertEqual(len(variants), 2)
+        self.assertIn(('Half', Decimal('120.00')), variants)
+        self.assertIn(('Full', Decimal('220.00')), variants)
+
     def test_TC043_delete_dish(self):
         dish = make_item(self.restaurant, name='Disposable Dish')
         resp = self.client.delete(f'/api/owner/items/{dish.id}/', **self.headers)

@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Plus, Search, Flame, Edit2, Trash2, Check,
-  ChevronRight, Sparkles, Image, ToggleLeft, ToggleRight
+  ChevronRight, Sparkles, Image, ToggleLeft, ToggleRight,
+  Clock, AlertCircle, X, Filter, CheckCircle2,
+  FolderPlus, Edit3, UtensilsCrossed, Layers, CheckSquare, Eye
 } from 'lucide-react';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
@@ -17,16 +19,22 @@ export default function OwnerMenu() {
   const [items, setItems] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [filterFoodType, setFilterFoodType] = useState('ALL');
+  const [filterAvailability, setFilterAvailability] = useState('ALL');
+  const [filterBestsellerOnly, setFilterBestsellerOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
 
-  // Add Category Modal
-  const [newCatModal, setNewCatModal] = useState(false);
-  const [newCatName, setNewCatName] = useState('');
+  // Category Modal State (Add or Edit)
+  const [categoryModal, setCategoryModal] = useState({ open: false, mode: 'create', category: null });
+  const [categoryNameInput, setCategoryNameInput] = useState('');
 
-  // Add / Edit Item Drawer
+  // Add / Edit Item Drawer State
   const [itemDrawerOpen, setItemDrawerOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
+  const [savingItem, setSavingItem] = useState(false);
+
+  // Delete Dish Modal State
+  const [deleteItemModal, setDeleteItemModal] = useState({ open: false, item: null });
 
   // Form State
   const [formData, setFormData] = useState({
@@ -40,7 +48,6 @@ export default function OwnerMenu() {
     image_url: '',
     is_bestseller: false,
     variants: [],
-    addons: [],
   });
 
   const fetchData = async () => {
@@ -49,8 +56,8 @@ export default function OwnerMenu() {
         api.get('owner/categories/'),
         api.get('owner/items/'),
       ]);
-      setCategories(catsRes.data);
-      setItems(itemsRes.data);
+      setCategories(catsRes.data || []);
+      setItems(itemsRes.data || []);
     } catch {
       toast.error('Failed to load menu data');
     } finally {
@@ -62,22 +69,43 @@ export default function OwnerMenu() {
     fetchData();
   }, []);
 
-  const handleCreateCategory = async (e) => {
+  // Category Handlers
+  const openCreateCategoryModal = () => {
+    setCategoryModal({ open: true, mode: 'create', category: null });
+    setCategoryNameInput('');
+  };
+
+  const openEditCategoryModal = (cat) => {
+    setCategoryModal({ open: true, mode: 'edit', category: cat });
+    setCategoryNameInput(cat.name);
+  };
+
+  const handleSaveCategory = async (e) => {
     e.preventDefault();
-    if (!newCatName.trim()) return;
+    const name = categoryNameInput.trim();
+    if (!name) {
+      toast.error('Category name is required');
+      return;
+    }
+
     try {
-      const res = await api.post('owner/categories/', { name: newCatName.trim() });
-      setCategories([...categories, res.data]);
-      setNewCatName('');
-      setNewCatModal(false);
-      toast.success('Category created!');
+      if (categoryModal.mode === 'create') {
+        const res = await api.post('owner/categories/', { name });
+        setCategories((prev) => [...prev, res.data]);
+        toast.success(`Category "${name}" created!`);
+      } else {
+        const res = await api.patch(`owner/categories/${categoryModal.category.id}/`, { name });
+        setCategories((prev) => prev.map((c) => (c.id === categoryModal.category.id ? res.data : c)));
+        toast.success(`Category renamed to "${name}"!`);
+      }
+      setCategoryModal({ open: false, mode: 'create', category: null });
+      setCategoryNameInput('');
     } catch (err) {
-      toast.error(err.response?.data?.name || 'Failed to create category');
+      toast.error(err.response?.data?.name || err.response?.data?.detail || 'Failed to save category');
     }
   };
 
-  const handleDeleteCategory = async (catId, catName, e) => {
-    e.stopPropagation();
+  const handleDeleteCategory = async (catId, catName) => {
     if (!window.confirm(`Delete category "${catName}"? Dishes inside will become uncategorized.`)) return;
     try {
       await api.delete(`owner/categories/${catId}/`);
@@ -85,39 +113,85 @@ export default function OwnerMenu() {
       if (selectedCategory === catId) setSelectedCategory(null);
       fetchData();
       toast.success(`Category "${catName}" deleted`);
+      setCategoryModal({ open: false, mode: 'create', category: null });
     } catch {
       toast.error('Failed to delete category');
     }
   };
 
+  // Dish Stock Toggle
   const handleToggleItemStock = async (itemId) => {
+    const target = items.find((it) => it.id === itemId);
+    const newStatus = target ? !target.is_available : true;
+
+    // Optimistic UI update
+    setItems((prev) =>
+      prev.map((it) => (it.id === itemId ? { ...it, is_available: newStatus } : it))
+    );
+
     try {
       const res = await api.post(`owner/items/${itemId}/toggle/`);
       setItems((prev) =>
         prev.map((it) => (it.id === itemId ? { ...it, is_available: res.data.is_available } : it))
       );
-      toast.success(res.data.is_available ? 'Item marked In Stock' : 'Item marked Sold Out');
+      toast.success(res.data.is_available ? 'Dish marked In Stock' : 'Dish marked Sold Out');
     } catch {
-      toast.error('Failed to toggle stock');
+      // Revert on failure
+      setItems((prev) =>
+        prev.map((it) => (it.id === itemId ? { ...it, is_available: !newStatus } : it))
+      );
+      toast.error('Failed to toggle stock status');
     }
   };
 
-  const handleDeleteItem = async (itemId) => {
-    if (!window.confirm('Are you sure you want to delete this menu item?')) return;
+  // Bulk Availability Handlers
+  const handleBulkAvailability = async (isAvailable) => {
+    const targetItems = filteredItems;
+    if (targetItems.length === 0) {
+      toast.error('No dishes match current filters');
+      return;
+    }
+
+    const ids = targetItems.map((it) => it.id);
     try {
-      await api.delete(`owner/items/${itemId}/`);
-      setItems((prev) => prev.filter((it) => it.id !== itemId));
-      toast.success('Item deleted');
+      await api.post('owner/items/bulk-availability/', {
+        ids,
+        is_available: isAvailable,
+      });
+      setItems((prev) =>
+        prev.map((it) => (ids.includes(it.id) ? { ...it, is_available: isAvailable } : it))
+      );
+      toast.success(
+        isAvailable
+          ? `Marked ${ids.length} dish${ids.length > 1 ? 'es' : ''} In Stock`
+          : `Marked ${ids.length} dish${ids.length > 1 ? 'es' : ''} Sold Out`
+      );
     } catch {
-      toast.error('Failed to delete item');
+      toast.error('Failed to perform bulk stock update');
     }
   };
 
+  // Delete Dish Handlers
+  const confirmDeleteItem = async () => {
+    const item = deleteItemModal.item;
+    if (!item) return;
+
+    try {
+      await api.delete(`owner/items/${item.id}/`);
+      setItems((prev) => prev.filter((it) => it.id !== item.id));
+      toast.success(`"${item.name}" deleted from menu`);
+      setDeleteItemModal({ open: false, item: null });
+    } catch {
+      toast.error('Failed to delete dish');
+    }
+  };
+
+  // Drawer Open Handlers
   const openCreateDrawer = () => {
     setEditingItem(null);
     setFormData({
       name: '',
-      category_id: categories[0]?.id || '',
+      category_id: selectedCategory || (categories[0]?.id ? String(categories[0].id) : ''),
       description: '',
       price: '',
       food_type: 'VEG',
@@ -126,7 +200,6 @@ export default function OwnerMenu() {
       image_url: '',
       is_bestseller: false,
       variants: [],
-      addons: [],
     });
     setItemDrawerOpen(true);
   };
@@ -135,410 +208,1114 @@ export default function OwnerMenu() {
     setEditingItem(item);
     setFormData({
       name: item.name || '',
-      category_id: item.menu_category || categories[0]?.id || '',
+      category_id: item.menu_category ? String(item.menu_category) : '',
       description: item.description || '',
-      price: item.price || '',
+      price: item.price ? String(item.price) : '',
       food_type: item.food_type || (item.is_veg ? 'VEG' : 'NON_VEG'),
-      spice_level: item.spice_level || 0,
+      spice_level: item.spice_level !== undefined ? item.spice_level : 0,
       prep_time_min: item.prep_time_min || 15,
       image_url: item.image_url || '',
-      is_bestseller: item.is_bestseller || false,
-      variants: item.variants ? item.variants.map((v) => ({ name: v.name, price: v.price })) : [],
-      addons: [],
+      is_bestseller: !!item.is_bestseller,
+      variants: item.variants ? item.variants.map((v) => ({ name: v.name, price: String(v.price) })) : [],
     });
     setItemDrawerOpen(true);
   };
 
   const handleSaveItem = async (e) => {
     e.preventDefault();
-    if (!formData.name.trim() || !formData.price) {
-      toast.error('Name and base price are required');
+    if (!formData.name.trim()) {
+      toast.error('Dish name is required');
+      return;
+    }
+    const numPrice = Number(formData.price);
+    if (!formData.price || isNaN(numPrice) || numPrice <= 0) {
+      toast.error('Valid base price greater than 0 is required');
       return;
     }
 
+    setSavingItem(true);
     try {
       const payload = {
         name: formData.name.trim(),
-        menu_category: formData.category_id || null,
-        description: formData.description,
-        price: Number(formData.price),
+        menu_category: formData.category_id ? Number(formData.category_id) : null,
+        description: formData.description.trim(),
+        price: numPrice,
         food_type: formData.food_type,
         is_veg: formData.food_type === 'VEG',
-        spice_level: Number(formData.spice_level),
-        prep_time_min: Number(formData.prep_time_min),
-        image_url: formData.image_url,
-        is_bestseller: formData.is_bestseller,
-        variants: formData.variants,
+        spice_level: Number(formData.spice_level) || 0,
+        prep_time_min: Number(formData.prep_time_min) || 15,
+        image_url: formData.image_url ? formData.image_url.trim() : '',
+        is_bestseller: !!formData.is_bestseller,
+        variants: formData.variants
+          .filter((v) => v.name.trim() && v.price && Number(v.price) > 0)
+          .map((v) => ({ name: v.name.trim(), price: Number(v.price) })),
       };
 
       if (editingItem) {
-        await api.patch(`owner/items/${editingItem.id}/`, payload);
-        toast.success('Dish updated successfully!');
+        const res = await api.patch(`owner/items/${editingItem.id}/`, payload);
+        setItems((prev) => prev.map((it) => (it.id === editingItem.id ? res.data : it)));
+        toast.success(`Dish "${payload.name}" updated successfully!`);
       } else {
-        await api.post('owner/items/', payload);
-        toast.success('New dish added to menu!');
+        const res = await api.post('owner/items/', payload);
+        setItems((prev) => [res.data, ...prev]);
+        toast.success(`Dish "${payload.name}" added to menu!`);
       }
 
       setItemDrawerOpen(false);
       fetchData();
     } catch (err) {
-      toast.error('Failed to save dish');
+      const errDetail =
+        err.response?.data?.name?.[0] ||
+        err.response?.data?.price?.[0] ||
+        err.response?.data?.image_url?.[0] ||
+        err.response?.data?.detail ||
+        'Failed to save dish';
+      toast.error(errDetail);
+    } finally {
+      setSavingItem(false);
     }
   };
 
-  // Add Variant helper
+  // Variants Builder Handlers
   const addVariant = () => {
-    setFormData({
-      ...formData,
-      variants: [...formData.variants, { name: '', price: '' }],
-    });
+    setFormData((prev) => ({
+      ...prev,
+      variants: [...prev.variants, { name: '', price: '' }],
+    }));
   };
 
   const updateVariant = (index, field, value) => {
     const updated = [...formData.variants];
     updated[index][field] = value;
-    setFormData({ ...formData, variants: updated });
+    setFormData((prev) => ({ ...prev, variants: updated }));
   };
 
   const removeVariant = (index) => {
-    setFormData({
-      ...formData,
-      variants: formData.variants.filter((_, i) => i !== index),
-    });
+    setFormData((prev) => ({
+      ...prev,
+      variants: prev.variants.filter((_, i) => i !== index),
+    }));
   };
 
-  // Filter items
-  const filteredItems = items.filter((item) => {
-    if (selectedCategory && item.menu_category !== selectedCategory) return false;
-    if (filterFoodType !== 'ALL' && item.food_type !== filterFoodType) return false;
-    if (searchQuery && !item.name.toLowerCase().includes(searchQuery.toLowerCase())) return false;
-    return true;
-  });
+  // Filtered Items
+  const filteredItems = useMemo(() => {
+    return items.filter((item) => {
+      // Category filter
+      if (selectedCategory !== null) {
+        if (selectedCategory === 'uncategorized') {
+          if (item.menu_category) return false;
+        } else if (item.menu_category !== selectedCategory) {
+          return false;
+        }
+      }
+      // Food type filter
+      if (filterFoodType !== 'ALL' && item.food_type !== filterFoodType) {
+        return false;
+      }
+      // Availability filter
+      if (filterAvailability === 'IN_STOCK' && !item.is_available) return false;
+      if (filterAvailability === 'SOLD_OUT' && item.is_available) return false;
+      // Bestseller filter
+      if (filterBestsellerOnly && !item.is_bestseller) return false;
+      // Search Query
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim();
+        const nameMatch = item.name?.toLowerCase().includes(q);
+        const descMatch = item.description?.toLowerCase().includes(q);
+        const catMatch = item.category?.toLowerCase().includes(q);
+        if (!nameMatch && !descMatch && !catMatch) return false;
+      }
+      return true;
+    });
+  }, [items, selectedCategory, filterFoodType, filterAvailability, filterBestsellerOnly, searchQuery]);
+
+  // Statistics
+  const totalCount = items.length;
+  const inStockCount = items.filter((it) => it.is_available).length;
+  const soldOutCount = items.filter((it) => !it.is_available).length;
+  const bestsellerCount = items.filter((it) => it.is_bestseller).length;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      {/* Header Bar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+      {/* Top Header Bar */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '1rem',
+        }}
+      >
         <div>
-          <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0 }}>Menu Management</h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <h2 style={{ fontSize: '1.45rem', fontWeight: 800, margin: 0, color: 'var(--ink)' }}>
+              Menu Catalog
+            </h2>
+            <Badge variant="primary" size="sm">
+              {totalCount} Dishes
+            </Badge>
+          </div>
           <p style={{ color: 'var(--muted)', fontSize: '0.85rem', margin: '0.2rem 0 0' }}>
-            Configure dishes, categories, portion variants, and add-on customizers.
+            Configure dishes, categories, portion pricing, stock availability, and addons.
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
-          <Button variant="outline" onClick={() => setNewCatModal(true)}>
+        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <Button
+            variant="outline"
+            icon={<FolderPlus size={16} />}
+            onClick={openCreateCategoryModal}
+          >
             + Add Category
           </Button>
-          <Button variant="primary" icon={<Plus size={18} />} onClick={openCreateDrawer}>
+          <Button
+            variant="primary"
+            icon={<Plus size={18} />}
+            onClick={openCreateDrawer}
+          >
             Add New Dish
           </Button>
         </div>
       </div>
 
-      {/* Categories Tabs & Filters */}
-      <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'flex-start' }}>
-        {/* Category List Sidebar */}
-        <div style={{ width: 220, flexShrink: 0 }} className="hide-mobile">
-          <Card style={{ padding: '0.75rem' }}>
-            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--muted)', padding: '0.5rem 0.75rem' }}>
-              CATEGORIES ({categories.length})
+      {/* Metrics & Quick Status Bar */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+          gap: '0.75rem',
+        }}
+      >
+        <Card style={{ padding: '0.75rem 1rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 'var(--radius-sm)',
+              backgroundColor: 'rgba(255,107,53,0.1)',
+              color: 'var(--primary)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <UtensilsCrossed size={18} />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase' }}>
+              Total Dishes
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
-              <button
-                type="button"
-                onClick={() => setSelectedCategory(null)}
+            <div style={{ fontSize: '1.15rem', fontWeight: 800 }}>{totalCount}</div>
+          </div>
+        </Card>
+
+        <Card style={{ padding: '0.75rem 1rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 'var(--radius-sm)',
+              backgroundColor: 'rgba(34,197,94,0.12)',
+              color: '#16a34a',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <CheckCircle2 size={18} />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase' }}>
+              In Stock
+            </div>
+            <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#16a34a' }}>{inStockCount}</div>
+          </div>
+        </Card>
+
+        <Card style={{ padding: '0.75rem 1rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 'var(--radius-sm)',
+              backgroundColor: 'rgba(239,68,68,0.12)',
+              color: '#dc2626',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <AlertCircle size={18} />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase' }}>
+              Sold Out
+            </div>
+            <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#dc2626' }}>{soldOutCount}</div>
+          </div>
+        </Card>
+
+        <Card style={{ padding: '0.75rem 1rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 'var(--radius-sm)',
+              backgroundColor: 'rgba(234,179,8,0.15)',
+              color: '#ca8a04',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Sparkles size={18} />
+          </div>
+          <div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase' }}>
+              Bestsellers
+            </div>
+            <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#ca8a04' }}>{bestsellerCount}</div>
+          </div>
+        </Card>
+      </div>
+
+      {/* Responsive Category Pills Bar */}
+      <Card style={{ padding: '0.6rem 0.85rem' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.75rem',
+            overflowX: 'auto',
+            paddingBottom: '0.2rem',
+          }}
+        >
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexShrink: 0 }}>
+            {/* All Categories Pill */}
+            <button
+              type="button"
+              onClick={() => setSelectedCategory(null)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '0.45rem 0.9rem',
+                borderRadius: 'var(--radius-pill)',
+                border: 'none',
+                backgroundColor: selectedCategory === null ? 'var(--primary)' : 'var(--bg)',
+                color: selectedCategory === null ? '#fff' : 'var(--ink)',
+                fontWeight: selectedCategory === null ? 700 : 500,
+                fontSize: '0.82rem',
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
+              }}
+            >
+              <span>All Categories</span>
+              <span
                 style={{
-                  textAlign: 'left',
-                  padding: '0.6rem 0.75rem',
-                  borderRadius: 'var(--radius-sm)',
-                  border: 'none',
-                  backgroundColor: selectedCategory === null ? 'rgba(255,107,53,0.1)' : 'transparent',
-                  color: selectedCategory === null ? 'var(--primary)' : 'var(--ink)',
-                  fontWeight: selectedCategory === null ? 700 : 500,
-                  fontSize: '0.88rem',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  justifyContent: 'space-between',
+                  backgroundColor: selectedCategory === null ? 'rgba(255,255,255,0.25)' : 'var(--surface)',
+                  padding: '1px 6px',
+                  borderRadius: 10,
+                  fontSize: '0.72rem',
                 }}
               >
-                <span>All Categories</span>
-                <span>{items.length}</span>
-              </button>
+                {totalCount}
+              </span>
+            </button>
 
-              {categories.map((c) => {
-                const count = items.filter((it) => it.menu_category === c.id).length;
-                return (
-                  <div
-                    key={c.id}
+            {/* Individual Categories */}
+            {categories.map((c) => {
+              const count = items.filter((it) => it.menu_category === c.id).length;
+              const isSelected = selectedCategory === c.id;
+              return (
+                <div
+                  key={c.id}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    backgroundColor: isSelected ? 'var(--primary)' : 'var(--bg)',
+                    borderRadius: 'var(--radius-pill)',
+                    padding: '2px 4px 2px 8px',
+                    transition: 'all 0.15s ease',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategory(c.id)}
                     style={{
-                      display: 'flex',
+                      display: 'inline-flex',
                       alignItems: 'center',
-                      justifyContent: 'space-between',
-                      borderRadius: 'var(--radius-sm)',
-                      backgroundColor: selectedCategory === c.id ? 'rgba(255,107,53,0.1)' : 'transparent',
+                      gap: '0.4rem',
+                      border: 'none',
+                      background: 'none',
+                      color: isSelected ? '#fff' : 'var(--ink)',
+                      fontWeight: isSelected ? 700 : 500,
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                      padding: '0.35rem 0.4rem',
                     }}
                   >
-                    <button
-                      type="button"
-                      onClick={() => setSelectedCategory(c.id)}
+                    <span>{c.name}</span>
+                    <span
                       style={{
-                        flex: 1,
-                        textAlign: 'left',
-                        padding: '0.6rem 0.75rem',
-                        border: 'none',
-                        background: 'none',
-                        color: selectedCategory === c.id ? 'var(--primary)' : 'var(--ink)',
-                        fontWeight: selectedCategory === c.id ? 700 : 500,
-                        fontSize: '0.88rem',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        overflow: 'hidden',
+                        backgroundColor: isSelected ? 'rgba(255,255,255,0.25)' : 'var(--surface)',
+                        padding: '1px 6px',
+                        borderRadius: 10,
+                        fontSize: '0.72rem',
                       }}
                     >
-                      <span style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>{c.name}</span>
-                      <span style={{ color: 'var(--muted)', fontSize: '0.8rem' }}>{count}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeleteCategory(c.id, c.name, e)}
-                      title={`Delete category ${c.name}`}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: 'var(--muted)',
-                        padding: '0.4rem',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </Card>
-        </div>
+                      {count}
+                    </span>
+                  </button>
 
-        {/* Dish Catalog Grid */}
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          {/* Search and Food Type Filter Bar */}
-          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-            <div style={{ flex: 1, minWidth: 200 }}>
-              <Input
-                placeholder="Search menu items..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                icon={<Search size={16} />}
-              />
-            </div>
-
-            <div style={{ display: 'flex', gap: '0.4rem', backgroundColor: 'var(--surface)', padding: '0.25rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
-              {['ALL', 'VEG', 'NON_VEG', 'EGG'].map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => setFilterFoodType(type)}
-                  style={{
-                    padding: '0.4rem 0.8rem',
-                    borderRadius: 'var(--radius-sm)',
-                    border: 'none',
-                    backgroundColor: filterFoodType === type ? 'var(--primary)' : 'transparent',
-                    color: filterFoodType === type ? '#fff' : 'var(--muted)',
-                    fontWeight: 600,
-                    fontSize: '0.8rem',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {type === 'ALL' ? 'All' : type === 'VEG' ? '🟢 Veg' : type === 'NON_VEG' ? '🔴 Non-Veg' : '🟡 Egg'}
-                </button>
-              ))}
-            </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openEditCategoryModal(c);
+                    }}
+                    title={`Edit ${c.name}`}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: isSelected ? '#fff' : 'var(--muted)',
+                      cursor: 'pointer',
+                      padding: '3px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      borderRadius: '50%',
+                      opacity: 0.8,
+                    }}
+                  >
+                    <Edit3 size={13} />
+                  </button>
+                </div>
+              );
+            })}
           </div>
 
-          {/* Dishes List */}
-          {filteredItems.length === 0 ? (
-            <Card style={{ padding: '3rem', textAlign: 'center', color: 'var(--muted)' }}>
-              No dishes found matching your filters.
-            </Card>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1rem' }}>
-              {filteredItems.map((item) => (
-                <Card
-                  key={item.id}
-                  style={{
-                    padding: '1rem',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    opacity: item.is_available ? 1 : 0.65,
-                    border: item.is_available ? '1px solid var(--border)' : '1px dashed var(--danger)',
-                  }}
-                >
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                        <span
-                          style={{
-                            width: 14,
-                            height: 14,
-                            border: `2px solid ${item.food_type === 'VEG' ? '#1BA672' : '#E5484D'}`,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            borderRadius: 2,
-                          }}
-                        >
-                          <span
-                            style={{
-                              width: 6,
-                              height: 6,
-                              borderRadius: '50%',
-                              backgroundColor: item.food_type === 'VEG' ? '#1BA672' : '#E5484D',
-                            }}
-                          />
-                        </span>
-                        <span style={{ fontWeight: 700, fontSize: '0.98rem' }}>{item.name}</span>
-                      </div>
+          <div style={{ flexShrink: 0 }}>
+            <Button
+              size="sm"
+              variant="outline"
+              icon={<FolderPlus size={14} />}
+              onClick={openCreateCategoryModal}
+            >
+              + Category
+            </Button>
+          </div>
+        </div>
+      </Card>
 
-                      {item.is_bestseller && (
-                        <Badge variant="warning">Bestseller</Badge>
-                      )}
-                    </div>
+      {/* Search, Filter & Quick Action Toolbar */}
+      <div
+        style={{
+          display: 'flex',
+          gap: '0.75rem',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        {/* Search Input */}
+        <div style={{ flex: '1 1 260px' }}>
+          <Input
+            placeholder="Search dishes by name or description..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            icon={<Search size={16} />}
+          />
+        </div>
 
-                    <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginBottom: '0.6rem', lineHeight: 1.4, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                      {item.description || 'No description added.'}
-                    </div>
+        {/* Filter Controls */}
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          {/* Food Type Segmented Pills */}
+          <div
+            style={{
+              display: 'flex',
+              gap: '0.25rem',
+              backgroundColor: 'var(--surface)',
+              padding: '0.2rem',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border)',
+            }}
+          >
+            {[
+              { id: 'ALL', label: 'All' },
+              { id: 'VEG', label: '🟢 Veg' },
+              { id: 'NON_VEG', label: '🔴 Non-Veg' },
+              { id: 'EGG', label: '🟡 Egg' },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setFilterFoodType(t.id)}
+                style={{
+                  padding: '0.35rem 0.7rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: 'none',
+                  backgroundColor: filterFoodType === t.id ? 'var(--primary)' : 'transparent',
+                  color: filterFoodType === t.id ? '#fff' : 'var(--muted)',
+                  fontWeight: 600,
+                  fontSize: '0.78rem',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
 
-                    {item.variants && item.variants.length > 0 && (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginBottom: '0.5rem' }}>
-                        {item.variants.map((v) => (
-                          <span key={v.id} style={{ fontSize: '0.72rem', backgroundColor: 'var(--bg)', padding: '2px 6px', borderRadius: 4, border: '1px solid var(--border)' }}>
-                            {v.name}: ₹{v.price}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+          {/* Availability Segmented */}
+          <div
+            style={{
+              display: 'flex',
+              gap: '0.25rem',
+              backgroundColor: 'var(--surface)',
+              padding: '0.2rem',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border)',
+            }}
+          >
+            {[
+              { id: 'ALL', label: 'All Stock' },
+              { id: 'IN_STOCK', label: 'In Stock' },
+              { id: 'SOLD_OUT', label: 'Sold Out' },
+            ].map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => setFilterAvailability(st.id)}
+                style={{
+                  padding: '0.35rem 0.65rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: 'none',
+                  backgroundColor: filterAvailability === st.id ? 'var(--ink)' : 'transparent',
+                  color: filterAvailability === st.id ? 'var(--surface)' : 'var(--muted)',
+                  fontWeight: 600,
+                  fontSize: '0.78rem',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
-                      <span style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--ink)' }}>
-                        ₹{item.price}
-                      </span>
-                      {item.spice_level > 0 && (
-                        <span style={{ color: 'var(--danger)', fontSize: '0.8rem', display: 'flex', alignItems: 'center' }}>
-                          {'🌶️'.repeat(item.spice_level)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
+          {/* Bestseller Toggle */}
+          <button
+            type="button"
+            onClick={() => setFilterBestsellerOnly(!filterBestsellerOnly)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem',
+              padding: '0.45rem 0.75rem',
+              borderRadius: 'var(--radius-md)',
+              border: filterBestsellerOnly ? '1px solid #eab308' : '1px solid var(--border)',
+              backgroundColor: filterBestsellerOnly ? 'rgba(234,179,8,0.15)' : 'var(--surface)',
+              color: filterBestsellerOnly ? '#ca8a04' : 'var(--ink)',
+              fontWeight: 600,
+              fontSize: '0.78rem',
+              cursor: 'pointer',
+            }}
+          >
+            <Sparkles size={14} color={filterBestsellerOnly ? '#ca8a04' : 'var(--muted)'} />
+            <span>Bestsellers</span>
+          </button>
 
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid var(--border)', paddingTop: '0.75rem' }}>
-                    {/* Stock Switch */}
-                    <button
-                      type="button"
-                      onClick={() => handleToggleItemStock(item.id)}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.4rem',
-                        fontSize: '0.8rem',
-                        fontWeight: 600,
-                        color: item.is_available ? 'var(--success)' : 'var(--danger)',
-                      }}
-                    >
-                      {item.is_available ? <ToggleRight size={22} /> : <ToggleLeft size={22} />}
-                      <span>{item.is_available ? 'In Stock' : 'Sold Out'}</span>
-                    </button>
-
-                    <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-                      <button
-                        type="button"
-                        onClick={() => openEditDrawer(item)}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: 'var(--muted)',
-                          cursor: 'pointer',
-                          padding: 4,
-                          display: 'flex',
-                          alignItems: 'center',
-                        }}
-                        title="Edit Dish"
-                      >
-                        <Edit2 size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteItem(item.id)}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: 'var(--danger)',
-                          cursor: 'pointer',
-                          padding: 4,
-                          display: 'flex',
-                          alignItems: 'center',
-                        }}
-                        title="Delete Dish"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          )}
+          {/* Bulk Availability Dropdown / Actions */}
+          <div style={{ display: 'flex', gap: '0.35rem' }}>
+            <Button
+              size="sm"
+              variant="outline"
+              title="Mark all matching dishes as In Stock"
+              onClick={() => handleBulkAvailability(true)}
+              style={{ fontSize: '0.75rem', padding: '0.4rem 0.6rem' }}
+            >
+              All In Stock
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              title="Mark all matching dishes as Sold Out"
+              onClick={() => handleBulkAvailability(false)}
+              style={{ fontSize: '0.75rem', padding: '0.4rem 0.6rem' }}
+            >
+              All Sold Out
+            </Button>
+          </div>
         </div>
       </div>
 
-      {/* Add Category Modal */}
-      <Modal isOpen={newCatModal} onClose={() => setNewCatModal(false)} title="Add Menu Category">
-        <form onSubmit={handleCreateCategory} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '0.5rem 0' }}>
+      {/* Main Dishes Catalog Cards Grid (Super Admin Card Experience) */}
+      {loading ? (
+        <Card style={{ padding: '3.5rem', textAlign: 'center', color: 'var(--muted)' }}>
+          Loading menu catalog...
+        </Card>
+      ) : filteredItems.length === 0 ? (
+        <Card style={{ padding: '3.5rem', textAlign: 'center', color: 'var(--muted)' }}>
+          <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>🍽️</div>
+          <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--ink)', marginBottom: '0.3rem' }}>
+            No dishes found matching your filters
+          </div>
+          <p style={{ fontSize: '0.85rem', margin: '0 0 1rem' }}>
+            Try adjusting your search query, food type, or category selection.
+          </p>
+          <Button variant="primary" icon={<Plus size={16} />} onClick={openCreateDrawer}>
+            Add New Dish
+          </Button>
+        </Card>
+      ) : (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
+            gap: '1.25rem',
+          }}
+        >
+          {filteredItems.map((item) => {
+            const isVeg = item.food_type === 'VEG';
+            const isEgg = item.food_type === 'EGG';
+            const isNonVeg = item.food_type === 'NON_VEG';
+            const typeColor = isVeg ? '#16a34a' : isEgg ? '#ca8a04' : '#dc2626';
+            const typeLabel = isVeg ? 'VEG' : isEgg ? 'EGG' : 'NON-VEG';
+
+            return (
+              <Card
+                key={item.id}
+                hoverLift
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  borderRadius: 'var(--radius-md)',
+                  border: item.is_available ? '1px solid var(--border)' : '1px dashed #ef4444',
+                  position: 'relative',
+                  overflow: 'hidden',
+                  opacity: item.is_available ? 1 : 0.85,
+                  backgroundColor: 'var(--surface)',
+                }}
+              >
+                <div>
+                  {/* Media Banner Image Header */}
+                  <div
+                    style={{
+                      height: 155,
+                      width: '100%',
+                      position: 'relative',
+                      backgroundColor: 'var(--bg)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {item.image_url ? (
+                      <img
+                        src={item.image_url}
+                        alt={item.name}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover',
+                          transition: 'transform 0.25s ease',
+                          filter: !item.is_available ? 'grayscale(80%)' : 'none',
+                        }}
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.src = 'https://placehold.co/400x260?text=Food+Item';
+                        }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: 'rgba(255,107,53,0.06)',
+                          color: 'var(--muted)',
+                        }}
+                      >
+                        <UtensilsCrossed size={36} style={{ opacity: 0.5 }} />
+                        <span style={{ fontSize: '0.75rem', marginTop: 4 }}>No Photo</span>
+                      </div>
+                    )}
+
+                    {/* Food Type Badge (Top Left Overlay) */}
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: 8,
+                        left: 8,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        backgroundColor: 'rgba(255,255,255,0.92)',
+                        backdropFilter: 'blur(4px)',
+                        padding: '3px 7px',
+                        borderRadius: 4,
+                        boxShadow: '0 2px 4px rgba(0,0,0,0.1)',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 12,
+                          height: 12,
+                          border: `2px solid ${typeColor}`,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          borderRadius: 2,
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 5,
+                            height: 5,
+                            borderRadius: '50%',
+                            backgroundColor: typeColor,
+                          }}
+                        />
+                      </span>
+                      <span style={{ fontSize: '0.68rem', fontWeight: 800, color: typeColor }}>
+                        {typeLabel}
+                      </span>
+                    </div>
+
+                    {/* Badges (Top Right Overlay) */}
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: 8,
+                        right: 8,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                        alignItems: 'flex-end',
+                      }}
+                    >
+                      {item.is_bestseller && (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '3px',
+                            backgroundColor: '#eab308',
+                            color: '#713f12',
+                            fontSize: '0.68rem',
+                            fontWeight: 800,
+                            padding: '3px 8px',
+                            borderRadius: 'var(--radius-pill)',
+                            boxShadow: '0 2px 4px rgba(0,0,0,0.12)',
+                          }}
+                        >
+                          <Sparkles size={11} /> BESTSELLER
+                        </span>
+                      )}
+
+                      {item.prep_time_min > 0 && (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '3px',
+                            backgroundColor: 'rgba(0,0,0,0.65)',
+                            backdropFilter: 'blur(4px)',
+                            color: '#fff',
+                            fontSize: '0.68rem',
+                            fontWeight: 600,
+                            padding: '2px 6px',
+                            borderRadius: 'var(--radius-pill)',
+                          }}
+                        >
+                          <Clock size={11} /> {item.prep_time_min}m
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Category Tag (Bottom Left Overlay) */}
+                    {item.category && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          bottom: 8,
+                          left: 8,
+                          backgroundColor: 'rgba(0,0,0,0.65)',
+                          backdropFilter: 'blur(4px)',
+                          color: '#fff',
+                          fontSize: '0.7rem',
+                          fontWeight: 600,
+                          padding: '2px 8px',
+                          borderRadius: 4,
+                        }}
+                      >
+                        {item.category}
+                      </div>
+                    )}
+
+                    {/* Out of Stock Overlay Banner */}
+                    {!item.is_available && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          backgroundColor: 'rgba(0,0,0,0.55)',
+                          backdropFilter: 'blur(2px)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <span
+                          style={{
+                            backgroundColor: '#dc2626',
+                            color: '#fff',
+                            fontWeight: 800,
+                            fontSize: '0.78rem',
+                            padding: '4px 12px',
+                            borderRadius: 'var(--radius-pill)',
+                            letterSpacing: '0.5px',
+                            boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
+                          }}
+                        >
+                          OUT OF STOCK
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Card Body */}
+                  <div style={{ padding: '0.9rem' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        gap: '0.5rem',
+                        marginBottom: '0.35rem',
+                      }}
+                    >
+                      <h3
+                        style={{
+                          fontSize: '1rem',
+                          fontWeight: 700,
+                          margin: 0,
+                          color: 'var(--ink)',
+                          lineHeight: 1.3,
+                        }}
+                      >
+                        {item.name}
+                      </h3>
+                      <span
+                        style={{
+                          fontSize: '1.15rem',
+                          fontWeight: 800,
+                          color: 'var(--primary)',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        ₹{item.price}
+                      </span>
+                    </div>
+
+                    {/* Spice Level & Prep time indicator */}
+                    {item.spice_level > 0 && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '0.4rem' }}>
+                        <span style={{ fontSize: '0.8rem' }}>
+                          {'🌶️'.repeat(Math.min(item.spice_level, 3))}
+                        </span>
+                        <span style={{ fontSize: '0.72rem', color: '#dc2626', fontWeight: 600 }}>
+                          {item.spice_level === 1
+                            ? 'Mild'
+                            : item.spice_level === 2
+                            ? 'Medium Spice'
+                            : 'Hot & Spicy'}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Description */}
+                    <p
+                      style={{
+                        fontSize: '0.82rem',
+                        color: 'var(--muted)',
+                        margin: '0 0 0.6rem 0',
+                        lineHeight: 1.4,
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                        minHeight: '2.3em',
+                      }}
+                    >
+                      {item.description || 'No special description provided.'}
+                    </p>
+
+                    {/* Portion Variants Pills */}
+                    {item.variants && item.variants.length > 0 && (
+                      <div style={{ marginBottom: '0.6rem' }}>
+                        <div
+                          style={{
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                            color: 'var(--muted)',
+                            textTransform: 'uppercase',
+                            marginBottom: '0.25rem',
+                          }}
+                        >
+                          Portions:
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
+                          {item.variants.map((v, idx) => (
+                            <span
+                              key={v.id || idx}
+                              style={{
+                                fontSize: '0.72rem',
+                                backgroundColor: 'var(--bg)',
+                                color: 'var(--ink)',
+                                padding: '2px 7px',
+                                borderRadius: 4,
+                                border: '1px solid var(--border)',
+                                fontWeight: 500,
+                              }}
+                            >
+                              {v.name}: <strong>₹{v.price}</strong>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Add-ons count preview */}
+                    {item.addon_groups && item.addon_groups.length > 0 && (
+                      <div
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          fontSize: '0.72rem',
+                          color: 'var(--primary)',
+                          backgroundColor: 'rgba(255,107,53,0.08)',
+                          padding: '2px 8px',
+                          borderRadius: 4,
+                          marginBottom: '0.4rem',
+                          fontWeight: 600,
+                        }}
+                      >
+                        <Layers size={12} />
+                        <span>
+                          {item.addon_groups.length} Add-on Group
+                          {item.addon_groups.length > 1 ? 's' : ''} (
+                          {item.addon_groups.reduce((acc, g) => acc + (g.addons?.length || 0), 0)} options)
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Card Action Footer */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '0.65rem 0.9rem',
+                    backgroundColor: 'var(--bg)',
+                    borderTop: '1px solid var(--border)',
+                  }}
+                >
+                  {/* Stock Availability Toggle Switch */}
+                  <button
+                    type="button"
+                    onClick={() => handleToggleItemStock(item.id)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      color: item.is_available ? '#16a34a' : '#dc2626',
+                      padding: 0,
+                    }}
+                  >
+                    {item.is_available ? (
+                      <ToggleRight size={22} color="#16a34a" />
+                    ) : (
+                      <ToggleLeft size={22} color="#dc2626" />
+                    )}
+                    <span>{item.is_available ? 'IN STOCK' : 'OUT OF STOCK'}</span>
+                  </button>
+
+                  {/* Edit and Delete Actions */}
+                  <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      onClick={() => openEditDrawer(item)}
+                      title="Edit dish details"
+                      style={{
+                        backgroundColor: 'var(--surface)',
+                        border: '1px solid var(--border)',
+                        color: 'var(--ink)',
+                        borderRadius: 'var(--radius-sm)',
+                        padding: '0.35rem 0.6rem',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      <Edit2 size={13} />
+                      <span>Edit</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setDeleteItemModal({ open: true, item })}
+                      title="Delete dish"
+                      style={{
+                        backgroundColor: 'var(--surface)',
+                        border: '1px solid var(--border)',
+                        color: '#dc2626',
+                        borderRadius: 'var(--radius-sm)',
+                        padding: '0.35rem 0.5rem',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        fontSize: '0.75rem',
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Category Create / Edit Modal */}
+      <Modal
+        isOpen={categoryModal.open}
+        onClose={() => setCategoryModal({ open: false, mode: 'create', category: null })}
+        title={categoryModal.mode === 'create' ? 'Add Menu Category' : `Edit Category: ${categoryModal.category?.name}`}
+      >
+        <form onSubmit={handleSaveCategory} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '0.5rem 0' }}>
           <div>
-            <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.3rem' }}>
-              Category Name
+            <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
+              Category Name *
             </label>
             <Input
-              placeholder="e.g. Tandoori Specials, Beverages, Rolls"
-              value={newCatName}
-              onChange={(e) => setNewCatName(e.target.value)}
+              placeholder="e.g. Starters, Tandoori, Biryani, Beverages"
+              value={categoryNameInput}
+              onChange={(e) => setCategoryNameInput(e.target.value)}
               autoFocus
             />
           </div>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
-            <Button variant="outline" type="button" onClick={() => setNewCatModal(false)}>Cancel</Button>
-            <Button variant="primary" type="submit">Create Category</Button>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.5rem' }}>
+            {categoryModal.mode === 'edit' && categoryModal.category ? (
+              <Button
+                variant="outline"
+                type="button"
+                style={{ color: '#dc2626', borderColor: '#ef4444' }}
+                onClick={() => handleDeleteCategory(categoryModal.category.id, categoryModal.category.name)}
+              >
+                Delete Category
+              </Button>
+            ) : <div />}
+
+            <div style={{ display: 'flex', gap: '0.75rem' }}>
+              <Button
+                variant="outline"
+                type="button"
+                onClick={() => setCategoryModal({ open: false, mode: 'create', category: null })}
+              >
+                Cancel
+              </Button>
+              <Button variant="primary" type="submit">
+                {categoryModal.mode === 'create' ? 'Create Category' : 'Save Changes'}
+              </Button>
+            </div>
           </div>
         </form>
+      </Modal>
+
+      {/* Delete Dish Confirmation Modal */}
+      <Modal
+        isOpen={deleteItemModal.open}
+        onClose={() => setDeleteItemModal({ open: false, item: null })}
+        title="Delete Menu Dish"
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '0.5rem 0' }}>
+          <p style={{ fontSize: '0.9rem', color: 'var(--ink)', margin: 0 }}>
+            Are you sure you want to permanently remove <strong>"{deleteItemModal.item?.name}"</strong> from your restaurant catalog?
+          </p>
+          <div
+            style={{
+              padding: '0.75rem',
+              backgroundColor: 'rgba(239,68,68,0.08)',
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid rgba(239,68,68,0.2)',
+              fontSize: '0.8rem',
+              color: '#dc2626',
+            }}
+          >
+            ⚠️ Any existing past orders will retain history, but new customers will no longer be able to order this dish.
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => setDeleteItemModal({ open: false, item: null })}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              style={{ backgroundColor: '#dc2626' }}
+              onClick={confirmDeleteItem}
+            >
+              Yes, Delete Dish
+            </Button>
+          </div>
+        </div>
       </Modal>
 
       {/* Add / Edit Dish Drawer */}
       <Drawer
         isOpen={itemDrawerOpen}
         onClose={() => setItemDrawerOpen(false)}
-        title={editingItem ? 'Edit Dish' : 'Add New Dish'}
+        title={editingItem ? `Edit Dish: ${editingItem.name}` : 'Add New Dish'}
       >
         <form onSubmit={handleSaveItem} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          {/* Dish Name */}
           <div>
             <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.3rem' }}>
               Dish Name *
             </label>
             <Input
-              placeholder="e.g. Paneer Butter Masala"
+              placeholder="e.g. Paneer Butter Masala, Chicken Dum Biryani"
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
               required
             />
           </div>
 
+          {/* Category & Food Type */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
             <div>
               <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.3rem' }}>
@@ -557,8 +1334,11 @@ export default function OwnerMenu() {
                   fontSize: '0.88rem',
                 }}
               >
+                <option value="">Uncategorized</option>
                 {categories.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
                 ))}
               </select>
             </div>
@@ -580,13 +1360,14 @@ export default function OwnerMenu() {
                   fontSize: '0.88rem',
                 }}
               >
-                <option value="VEG">🟢 Veg</option>
+                <option value="VEG">🟢 Pure Veg</option>
                 <option value="NON_VEG">🔴 Non-Veg</option>
-                <option value="EGG">🟡 Egg</option>
+                <option value="EGG">🟡 Contains Egg</option>
               </select>
             </div>
           </div>
 
+          {/* Price & Prep Time */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
             <div>
               <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.3rem' }}>
@@ -594,7 +1375,8 @@ export default function OwnerMenu() {
               </label>
               <Input
                 type="number"
-                placeholder="250"
+                step="0.01"
+                placeholder="e.g. 180"
                 value={formData.price}
                 onChange={(e) => setFormData({ ...formData, price: e.target.value })}
                 required
@@ -607,20 +1389,55 @@ export default function OwnerMenu() {
               </label>
               <Input
                 type="number"
-                placeholder="20"
+                placeholder="15"
                 value={formData.prep_time_min}
                 onChange={(e) => setFormData({ ...formData, prep_time_min: e.target.value })}
               />
             </div>
           </div>
 
+          {/* Spice Level Selector */}
           <div>
             <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.3rem' }}>
-              Description
+              Spice Level
+            </label>
+            <div style={{ display: 'flex', gap: '0.4rem' }}>
+              {[
+                { level: 0, label: 'None' },
+                { level: 1, label: '🌶️ Mild' },
+                { level: 2, label: '🌶️🌶️ Medium' },
+                { level: 3, label: '🌶️🌶️🌶️ Hot' },
+              ].map((sp) => (
+                <button
+                  key={sp.level}
+                  type="button"
+                  onClick={() => setFormData({ ...formData, spice_level: sp.level })}
+                  style={{
+                    flex: 1,
+                    padding: '0.45rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: formData.spice_level === sp.level ? '1px solid #ef4444' : '1px solid var(--border)',
+                    backgroundColor: formData.spice_level === sp.level ? 'rgba(239,68,68,0.1)' : 'var(--surface)',
+                    color: formData.spice_level === sp.level ? '#dc2626' : 'var(--ink)',
+                    fontWeight: 600,
+                    fontSize: '0.78rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {sp.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Description */}
+          <div>
+            <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.3rem' }}>
+              Dish Description
             </label>
             <textarea
               rows={3}
-              placeholder="Fresh cottage cheese simmered in rich tomato gravy..."
+              placeholder="Fresh cottage cheese simmered in rich creamy tomato and butter gravy..."
               value={formData.description}
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
               style={{
@@ -637,57 +1454,87 @@ export default function OwnerMenu() {
             />
           </div>
 
+          {/* Image URL with live preview */}
           <div>
             <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '0.3rem' }}>
-              Image URL (HTTP/HTTPS only)
+              Dish Image URL (HTTP/HTTPS)
             </label>
             <Input
-              placeholder="https://images.unsplash.com/..."
+              placeholder="https://images.unsplash.com/photo-..."
               value={formData.image_url}
               onChange={(e) => setFormData({ ...formData, image_url: e.target.value })}
             />
-            {formData.image_url && (
-              <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.5rem', backgroundColor: 'var(--bg)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
+            {formData.image_url ? (
+              <div
+                style={{
+                  marginTop: '0.5rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                  padding: '0.5rem',
+                  backgroundColor: 'var(--bg)',
+                  borderRadius: 'var(--radius-md)',
+                  border: '1px solid var(--border)',
+                }}
+              >
                 <img
                   src={formData.image_url}
                   alt="Preview"
-                  style={{ width: 50, height: 50, objectFit: 'cover', borderRadius: 'var(--radius-sm)' }}
+                  style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 'var(--radius-sm)' }}
                   onError={(e) => {
                     e.currentTarget.onerror = null;
-                    e.currentTarget.src = 'https://placehold.co/100x100?text=Food+Item';
+                    e.currentTarget.src = 'https://placehold.co/120x120?text=Food+Item';
                   }}
                 />
-                <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
-                  {formData.image_url.startsWith('https://') || formData.image_url.startsWith('http://') ? 'Image preview' : '⚠️ URL must start with http:// or https://'}
-                </span>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 600 }}>Live Image Preview</span>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--muted)' }}>
+                    {formData.image_url.startsWith('https://') || formData.image_url.startsWith('http://')
+                      ? 'Valid web URL'
+                      : '⚠️ URL must start with http:// or https://'}
+                  </span>
+                </div>
               </div>
-            )}
+            ) : null}
           </div>
 
           {/* Portion Variants Builder */}
           <div style={{ borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-              <span style={{ fontSize: '0.88rem', fontWeight: 700 }}>Portion Variants (Optional)</span>
+              <div>
+                <span style={{ fontSize: '0.88rem', fontWeight: 700, display: 'block' }}>Portion Variants</span>
+                <span style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
+                  Optional sizing like Half, Full, Large, 2 pcs, etc.
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={addVariant}
-                style={{ background: 'none', border: 'none', color: 'var(--primary)', fontWeight: 600, fontSize: '0.82rem', cursor: 'pointer' }}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--primary)',
+                  fontWeight: 700,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                }}
               >
                 + Add Portion
               </button>
             </div>
 
             {formData.variants.map((v, idx) => (
-              <div key={idx} style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem' }}>
+              <div key={idx} style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem', alignItems: 'center' }}>
                 <Input
-                  placeholder="e.g. Half, Full, Large"
+                  placeholder="e.g. Half, Full, 4 pcs"
                   value={v.name}
                   onChange={(e) => updateVariant(idx, 'name', e.target.value)}
                   style={{ flex: 2 }}
                 />
                 <Input
                   type="number"
-                  placeholder="Price"
+                  step="0.01"
+                  placeholder="Price (₹)"
                   value={v.price}
                   onChange={(e) => updateVariant(idx, 'price', e.target.value)}
                   style={{ flex: 1 }}
@@ -695,7 +1542,14 @@ export default function OwnerMenu() {
                 <button
                   type="button"
                   onClick={() => removeVariant(idx)}
-                  style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer' }}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: '#dc2626',
+                    cursor: 'pointer',
+                    padding: '4px',
+                  }}
+                  title="Remove variant"
                 >
                   <Trash2 size={16} />
                 </button>
@@ -703,21 +1557,41 @@ export default function OwnerMenu() {
             ))}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          {/* Bestseller Checkbox */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              padding: '0.6rem 0.75rem',
+              backgroundColor: 'rgba(234,179,8,0.1)',
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid rgba(234,179,8,0.25)',
+            }}
+          >
             <input
               type="checkbox"
               id="bestseller-check"
               checked={formData.is_bestseller}
               onChange={(e) => setFormData({ ...formData, is_bestseller: e.target.checked })}
+              style={{ cursor: 'pointer', width: 16, height: 16 }}
             />
-            <label htmlFor="bestseller-check" style={{ fontSize: '0.88rem', fontWeight: 600, cursor: 'pointer' }}>
+            <label
+              htmlFor="bestseller-check"
+              style={{ fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer', color: '#713f12' }}
+            >
               Mark as Bestseller / Must-Try ⭐
             </label>
           </div>
 
+          {/* Submit / Cancel Footer */}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
-            <Button variant="outline" type="button" onClick={() => setItemDrawerOpen(false)}>Cancel</Button>
-            <Button variant="primary" type="submit">Save Dish</Button>
+            <Button variant="outline" type="button" onClick={() => setItemDrawerOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" type="submit" disabled={savingItem}>
+              {savingItem ? 'Saving...' : editingItem ? 'Update Dish' : 'Create Dish'}
+            </Button>
           </div>
         </form>
       </Drawer>

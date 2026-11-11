@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import OwnerLayout from '../components/layout/OwnerLayout'
+import OwnerMenu from '../pages/owner/OwnerMenu'
 import { AuthProvider } from '../context/AuthContext'
 import { ThemeProvider } from '../context/ThemeContext'
 
@@ -21,9 +22,54 @@ vi.mock('../api', () => ({
           },
         })
       }
+      if (url === 'owner/categories/') {
+        return Promise.resolve({
+          data: [
+            { id: 1, name: 'Starters' },
+            { id: 2, name: 'Main Course' },
+          ],
+        })
+      }
+      if (url === 'owner/items/') {
+        return Promise.resolve({
+          data: [
+            {
+              id: 101,
+              name: 'Paneer Tikka',
+              price: '180.00',
+              food_type: 'VEG',
+              is_veg: true,
+              is_available: true,
+              is_bestseller: true,
+              menu_category: 1,
+              category: 'Starters',
+              spice_level: 2,
+              prep_time_min: 15,
+              image_url: 'https://images.unsplash.com/photo-1567188040759-fb8a883dc6d8',
+              variants: [{ id: 1, name: '6 pcs', price: '180.00' }],
+            },
+            {
+              id: 102,
+              name: 'Chicken Biryani',
+              price: '240.00',
+              food_type: 'NON_VEG',
+              is_veg: false,
+              is_available: false,
+              is_bestseller: false,
+              menu_category: 2,
+              category: 'Main Course',
+              spice_level: 3,
+              prep_time_min: 25,
+              variants: [],
+            },
+          ],
+        })
+      }
       return Promise.resolve({ data: {} })
     }),
     patch: vi.fn(() => Promise.resolve({ data: {} })),
+    post: vi.fn(() => Promise.resolve({ data: {} })),
+    delete: vi.fn(() => Promise.resolve({ data: {} })),
   },
 }))
 
@@ -58,5 +104,27 @@ describe('Owner Layout & Navigation (Frontend)', () => {
     expect(screen.getByText(/analytics/i)).toBeInTheDocument()
     expect(screen.getByText(/settlements/i)).toBeInTheDocument()
     expect(screen.getByText(/store settings/i)).toBeInTheDocument()
+  })
+
+  it('renders owner menu catalog with categories, dish cards, and stock status', async () => {
+    render(
+      <MemoryRouter initialEntries={['/owner/menu']}>
+        <ThemeProvider>
+          <AuthProvider>
+            <OwnerMenu />
+          </AuthProvider>
+        </ThemeProvider>
+      </MemoryRouter>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Menu Catalog')).toBeInTheDocument()
+      expect(screen.getByText('Paneer Tikka')).toBeInTheDocument()
+      expect(screen.getByText('Chicken Biryani')).toBeInTheDocument()
+      expect(screen.getAllByText('Starters').length).toBeGreaterThanOrEqual(1)
+      expect(screen.getAllByText('Main Course').length).toBeGreaterThanOrEqual(1)
+      expect(screen.getAllByText('IN STOCK').length).toBeGreaterThanOrEqual(1)
+      expect(screen.getAllByText('OUT OF STOCK').length).toBeGreaterThanOrEqual(1)
+    })
   })
 })

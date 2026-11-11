@@ -38,7 +38,7 @@ export default function Input({
               pointerEvents: 'none',
             }}
           >
-            <Icon size={18} />
+            {React.isValidElement(Icon) ? Icon : <Icon size={18} />}
           </div>
         )}
         <input
