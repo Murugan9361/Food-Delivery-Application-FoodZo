@@ -3418,6 +3418,7 @@ class SuperAdminPlatformSettingsView(APIView):
             'cash_in_hand_limit': float(ps.cash_in_hand_limit),
             'rider_feed_radius_km': float(getattr(ps, 'rider_feed_radius_km', 5.0)),
             'RIDER_FEED_RADIUS_KM': float(getattr(ps, 'rider_feed_radius_km', 5.0)),
+            'identifier_retention_days': int(getattr(ps, 'identifier_retention_days', 30)),
         })
 
     def patch(self, request):
@@ -3427,7 +3428,17 @@ class SuperAdminPlatformSettingsView(APIView):
             'rain_bonus_enabled': ps.rain_bonus_enabled,
             'peak_bonus_enabled': ps.peak_bonus_enabled,
             'rider_base_fare': float(ps.rider_base_fare),
+            'identifier_retention_days': int(getattr(ps, 'identifier_retention_days', 30)),
         }
+
+        if 'identifier_retention_days' in request.data:
+            try:
+                ret_val = int(request.data['identifier_retention_days'])
+                if ret_val < 0 or ret_val > 365:
+                    return Response({'detail': 'identifier_retention_days must be between 0 and 365 days.'}, status=status.HTTP_400_BAD_REQUEST)
+                ps.identifier_retention_days = ret_val
+            except (ValueError, TypeError):
+                return Response({'detail': 'Invalid identifier_retention_days.'}, status=status.HTTP_400_BAD_REQUEST)
 
         fields = [
             'rain_bonus_enabled', 'peak_bonus_enabled',

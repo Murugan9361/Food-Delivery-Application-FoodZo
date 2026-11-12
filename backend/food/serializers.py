@@ -64,12 +64,24 @@ class RegisterSerializer(serializers.Serializer):
         elif isinstance(data, dict):
             data = dict(data)
         if isinstance(data, dict):
-            if 'date_of_birth' in data and (data['date_of_birth'] == '' or data['date_of_birth'] is None):
+            dob = data.get('date_of_birth')
+            if not dob or str(dob).strip().lower() in ('', 'null', 'undefined', 'none'):
                 data['date_of_birth'] = None
-            if 'lat' in data and data['lat'] == '':
+            elif isinstance(dob, str):
+                dob_clean = dob.strip()
+                try:
+                    from datetime import datetime
+                    datetime.strptime(dob_clean, '%Y-%m-%d')
+                    data['date_of_birth'] = dob_clean
+                except ValueError:
+                    data['date_of_birth'] = None
+            if 'lat' in data and (data['lat'] == '' or data['lat'] is None):
                 data['lat'] = None
-            if 'lng' in data and data['lng'] == '':
+            if 'lng' in data and (data['lng'] == '' or data['lng'] is None):
                 data['lng'] = None
+            for empty_key in ['fssai_number', 'gstin_number', 'emergency_contact', 'vehicle_number', 'restaurant_cuisine', 'phone']:
+                if empty_key in data and (data[empty_key] is None or str(data[empty_key]).strip().lower() in ('null', 'undefined')):
+                    data[empty_key] = ''
         return super().to_internal_value(data)
 
     def validate_honeypot(self, value):
@@ -94,9 +106,6 @@ class RegisterSerializer(serializers.Serializer):
 
         if is_username_reserved(clean_username):
             raise serializers.ValidationError({'username': "This username is reserved by the platform."})
-
-        if User.objects.filter(username__iexact=clean_username).exists():
-            raise serializers.ValidationError({'username': "Username already taken."})
         attrs['username'] = clean_username
 
         # 3. Email
@@ -115,6 +124,21 @@ class RegisterSerializer(serializers.Serializer):
                 attrs['phone'] = clean_phone
             except Exception as e:
                 raise serializers.ValidationError({'phone': str(e.message if hasattr(e, 'message') else e)})
+
+        # 4b. Identifier conflict checks across active and soft-deleted rows
+        from food.identifier_service import check_identifier_conflicts
+        req_role = attrs.get('role', 'CUSTOMER')
+        has_conflicts, conflict_data = check_identifier_conflicts(
+            username=attrs.get('username'),
+            email=attrs.get('email'),
+            phone=attrs.get('phone'),
+            vehicle_number=attrs.get('vehicle_number') if req_role in ['RIDER', 'DELIVERY'] else None,
+            fssai_number=attrs.get('fssai_number') if req_role == 'RESTAURANT_OWNER' else None,
+            restaurant_name=attrs.get('restaurant_name') if req_role == 'RESTAURANT_OWNER' else None,
+            is_admin=False,
+        )
+        if has_conflicts:
+            raise serializers.ValidationError(conflict_data['errors'])
 
         # 5. Password
         raw_password = attrs.get('password', '')

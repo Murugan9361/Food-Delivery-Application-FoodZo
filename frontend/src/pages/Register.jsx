@@ -40,8 +40,8 @@ export default function Register() {
   const [errors, setErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [availChecking, setAvailChecking] = useState({ username: false, email: false });
-  const [availStatus, setAvailStatus] = useState({ username: null, email: null });
+  const [availChecking, setAvailChecking] = useState({ username: false, email: false, phone: false });
+  const [availStatus, setAvailStatus] = useState({ username: null, email: null, phone: null });
 
   // OTP Verification Step
   const [step, setStep] = useState('REGISTER'); // 'REGISTER' | 'OTP'
@@ -98,6 +98,27 @@ export default function Register() {
     }, 400);
     return () => clearTimeout(timer);
   }, [form.email]);
+
+  // Debounced availability check for phone
+  useEffect(() => {
+    const rawDigits = form.phone ? form.phone.replace(/\D/g, '') : '';
+    if (rawDigits.length !== 10) {
+      setAvailStatus((s) => ({ ...s, phone: null }));
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setAvailChecking((c) => ({ ...c, phone: true }));
+      try {
+        const res = await api.get(`auth/check-availability/?type=phone&value=${encodeURIComponent(rawDigits)}`);
+        setAvailStatus((s) => ({ ...s, phone: res.data.available ? 'AVAILABLE' : res.data.reason }));
+      } catch {
+        setAvailStatus((s) => ({ ...s, phone: null }));
+      } finally {
+        setAvailChecking((c) => ({ ...c, phone: false }));
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [form.phone]);
 
   // Password strength calculator
   const getPasswordStrength = (pw) => {
@@ -166,13 +187,26 @@ export default function Register() {
       setCooldown(60);
     } catch (err) {
       const d = err.response?.data;
-      if (typeof d === 'object') {
+      if (typeof d === 'object' && d !== null) {
+        const errSource = d.errors && typeof d.errors === 'object' ? d.errors : d;
         const fieldErrs = {};
-        Object.entries(d).forEach(([k, v]) => {
-          fieldErrs[k] = Array.isArray(v) ? v[0] : String(v);
+        Object.entries(errSource).forEach(([k, v]) => {
+          if (k !== 'code' && k !== 'details') {
+            fieldErrs[k] = Array.isArray(v) ? v[0] : String(v);
+          }
         });
         setErrors(fieldErrs);
-        toast.error(Object.values(fieldErrs)[0] || 'Registration failed.');
+        const firstMsg = Object.values(fieldErrs)[0] || 'Registration failed.';
+        toast.error(firstMsg);
+
+        // Move focus to first invalid input field
+        const firstKey = Object.keys(fieldErrs)[0];
+        if (firstKey) {
+          setTimeout(() => {
+            const inputEl = document.querySelector(`input[name="${firstKey}"]`);
+            if (inputEl) inputEl.focus();
+          }, 50);
+        }
       } else {
         toast.error('Registration failed. Please try again.');
       }
@@ -313,9 +347,11 @@ export default function Register() {
                   <User size={16} style={{ position: 'absolute', left: 12, top: 12, color: 'var(--muted)' }} />
                   <input
                     type="text"
+                    name="full_name"
                     required
                     placeholder="e.g. Aarav Sharma"
                     value={form.full_name}
+                    aria-invalid={Boolean(errors.full_name)}
                     onChange={(e) => setForm({ ...form, full_name: e.target.value })}
                     style={{
                       width: '100%',
@@ -340,15 +376,17 @@ export default function Register() {
                     <span style={{ fontSize: '0.72rem', color: 'var(--success)', fontWeight: 700 }}>✓ Available</span>
                   )}
                   {availStatus.username && availStatus.username !== 'AVAILABLE' && (
-                    <span style={{ fontSize: '0.72rem', color: 'var(--danger)' }}>{availStatus.username}</span>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--danger)', fontWeight: 600 }}>{availStatus.username}</span>
                   )}
                 </div>
                 <div style={{ position: 'relative' }}>
                   <input
                     type="text"
+                    name="username"
                     required
                     placeholder="e.g. aarav_01"
                     value={form.username}
+                    aria-invalid={Boolean(errors.username)}
                     onChange={(e) => setForm({ ...form, username: e.target.value.toLowerCase().replace(/\s/g, '') })}
                     style={{
                       width: '100%',
@@ -368,20 +406,23 @@ export default function Register() {
               <div style={{ marginBottom: '1.1rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
                   <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>Email Address</label>
+                  {availChecking.email && <span style={{ fontSize: '0.72rem', color: 'var(--muted)' }}>Checking...</span>}
                   {availStatus.email === 'AVAILABLE' && (
                     <span style={{ fontSize: '0.72rem', color: 'var(--success)', fontWeight: 700 }}>✓ Valid</span>
                   )}
                   {availStatus.email && availStatus.email !== 'AVAILABLE' && (
-                    <span style={{ fontSize: '0.72rem', color: 'var(--danger)' }}>{availStatus.email}</span>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--danger)', fontWeight: 600 }}>{availStatus.email}</span>
                   )}
                 </div>
                 <div style={{ position: 'relative' }}>
                   <Mail size={16} style={{ position: 'absolute', left: 12, top: 12, color: 'var(--muted)' }} />
                   <input
                     type="email"
+                    name="email"
                     required
                     placeholder="e.g. aarav@example.com"
                     value={form.email}
+                    aria-invalid={Boolean(errors.email)}
                     onChange={(e) => setForm({ ...form, email: e.target.value.toLowerCase() })}
                     style={{
                       width: '100%',
@@ -397,11 +438,18 @@ export default function Register() {
                 {errors.email && <span style={{ fontSize: '0.75rem', color: 'var(--danger)' }}>{errors.email}</span>}
               </div>
 
-              {/* Phone Number (+91) */}
+              {/* Phone Number (+91) with Availability Check */}
               <div style={{ marginBottom: '1.1rem' }}>
-                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '4px' }}>
-                  Mobile Phone (+91)
-                </label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                  <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>Mobile Phone (+91)</label>
+                  {availChecking.phone && <span style={{ fontSize: '0.72rem', color: 'var(--muted)' }}>Checking...</span>}
+                  {availStatus.phone === 'AVAILABLE' && (
+                    <span style={{ fontSize: '0.72rem', color: 'var(--success)', fontWeight: 700 }}>✓ Valid</span>
+                  )}
+                  {availStatus.phone && availStatus.phone !== 'AVAILABLE' && (
+                    <span style={{ fontSize: '0.72rem', color: 'var(--danger)', fontWeight: 600 }}>{availStatus.phone}</span>
+                  )}
+                </div>
                 <div style={{ position: 'relative', display: 'flex' }}>
                   <span
                     style={{
@@ -419,10 +467,12 @@ export default function Register() {
                   </span>
                   <input
                     type="tel"
+                    name="phone"
                     required
                     maxLength={10}
                     placeholder="9876543210"
                     value={form.phone}
+                    aria-invalid={Boolean(errors.phone)}
                     onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '') })}
                     style={{
                       flex: 1,
@@ -452,9 +502,11 @@ export default function Register() {
                   <Lock size={16} style={{ position: 'absolute', left: 12, top: 12, color: 'var(--muted)' }} />
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    name="password"
                     required
                     placeholder="Min 8 chars, 1 uppercase, digit & symbol"
                     value={form.password}
+                    aria-invalid={Boolean(errors.password)}
                     onChange={(e) => setForm({ ...form, password: e.target.value })}
                     style={{
                       width: '100%',
@@ -506,9 +558,11 @@ export default function Register() {
                 <div style={{ position: 'relative' }}>
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    name="confirm_password"
                     required
                     placeholder="Re-enter password"
                     value={form.confirm_password}
+                    aria-invalid={Boolean(errors.confirm_password)}
                     onChange={(e) => setForm({ ...form, confirm_password: e.target.value })}
                     style={{
                       width: '100%',

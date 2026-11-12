@@ -71,8 +71,8 @@ def is_email_disposable(email: str) -> bool:
     return DisposableDomain.objects.filter(domain__iexact=domain).exists()
 
 
-def normalize_and_validate_email(value: str, exclude_user_id=None) -> str:
-    """Normalize email to lowercase, validate format, uniqueness, and disposable domain."""
+def normalize_and_validate_email(value: str, exclude_user_id=None, check_uniqueness=False) -> str:
+    """Normalize email to lowercase, validate format, and disposable domain. Uniqueness checked if requested."""
     clean = sanitize_text(value).lower()
     if len(clean) > 254:
         raise ValidationError("Email cannot exceed 254 characters.")
@@ -82,17 +82,18 @@ def normalize_and_validate_email(value: str, exclude_user_id=None) -> str:
     if is_email_disposable(clean):
         raise ValidationError("Disposable and temporary email domains are not allowed.")
     
-    # Uniqueness check (case-insensitive)
-    query = User.objects.filter(email__iexact=clean)
-    if exclude_user_id:
-        query = query.exclude(id=exclude_user_id)
-    if query.exists():
-        raise ValidationError("An account with this email already exists.")
+    # Uniqueness check (case-insensitive) if requested
+    if check_uniqueness:
+        query = User.objects.filter(email__iexact=clean)
+        if exclude_user_id:
+            query = query.exclude(id=exclude_user_id)
+        if query.exists():
+            raise ValidationError("An account with this email already exists.")
     return clean
 
 
-def normalize_and_validate_phone(value: str, exclude_user_id=None) -> str:
-    """Validate Indian mobile number (10 digits starting 6-9) and normalize to +91XXXXXXXXXX."""
+def normalize_and_validate_phone(value: str, exclude_user_id=None, check_uniqueness=False) -> str:
+    """Validate Indian mobile number (10 digits starting 6-9) and normalize to +91XXXXXXXXXX. Uniqueness checked if requested."""
     clean = sanitize_text(str(value))
     # Remove spaces, dashes, parentheses
     digits = re.sub(r'\D', '', clean)
@@ -106,13 +107,14 @@ def normalize_and_validate_phone(value: str, exclude_user_id=None) -> str:
     
     formatted = f"+91{digits}"
     
-    # Uniqueness check
-    from .models import UserProfile
-    query = UserProfile.objects.filter(phone=formatted)
-    if exclude_user_id:
-        query = query.exclude(user_id=exclude_user_id)
-    if query.exists():
-        raise ValidationError("This phone number is already registered.")
+    # Uniqueness check if requested
+    if check_uniqueness:
+        from .models import UserProfile
+        query = UserProfile.objects.filter(phone=formatted)
+        if exclude_user_id:
+            query = query.exclude(user_id=exclude_user_id)
+        if query.exists():
+            raise ValidationError("This phone number is already registered.")
     return formatted
 
 
@@ -181,16 +183,18 @@ def validate_fssai(number: str):
     clean = re.sub(r'\D', '', str(number or ''))
     if len(clean) != 14:
         raise ValidationError("FSSAI license number must be exactly 14 digits.")
+    return clean
 
 
 def validate_gstin(number: str):
     """Optional GSTIN pattern validation (15 characters)."""
     if not number:
-        return
+        return ""
     clean = str(number).strip().upper()
     gstin_regex = r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$'
     if not re.match(gstin_regex, clean):
         raise ValidationError("Invalid GSTIN format (must be 15 alphanumeric characters matching Indian GSTIN standards).")
+    return clean
 
 
 def validate_vehicle_number(number: str):
@@ -198,6 +202,7 @@ def validate_vehicle_number(number: str):
     clean = re.sub(r'[^A-Za-z0-9]', '', str(number or '')).upper()
     if not re.match(r'^[A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{4}$', clean):
         raise ValidationError("Vehicle number must follow standard Indian registration format (e.g. TN01AB1234).")
+    return clean
 
 
 def validate_age(dob: date, min_age: int, role_name: str = "User"):

@@ -195,16 +195,13 @@ class SuperAdminUserListCreateView(APIView):
         if role == 'DELIVERY':
             role = 'RIDER'
 
-        # 1. Validate Username
+        # 1. Validate Username format
         try:
             username = validate_username_pattern(raw_username)
             if is_username_reserved(username):
                 return Response({'username': ['This username is reserved. Please choose another.']}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             return Response({'username': [str(e)]}, status=status.HTTP_400_BAD_REQUEST)
-
-        if User.objects.filter(username__iexact=username).exists():
-            return Response({'username': ['Username already taken.']}, status=status.HTTP_400_BAD_REQUEST)
 
         # 2. Validate Full Name
         full_name_in = data.get('full_name') or data.get('name') or username.replace('_', ' ')
@@ -213,17 +210,14 @@ class SuperAdminUserListCreateView(APIView):
         except Exception as e:
             return Response({'full_name': [str(e)]}, status=status.HTTP_400_BAD_REQUEST)
 
-        # 3. Validate Email
+        # 3. Validate Email format
         email_in = str(data.get('email', f"{username}@foodzo.local")).strip().lower()
         try:
             email = normalize_and_validate_email(email_in)
         except Exception as e:
             return Response({'email': [str(e)]}, status=status.HTTP_400_BAD_REQUEST)
 
-        if User.objects.filter(email__iexact=email).exists():
-            return Response({'email': ['Email already registered.']}, status=status.HTTP_400_BAD_REQUEST)
-
-        # 4. Validate Phone
+        # 4. Validate Phone format
         phone_in = str(data.get('phone', ''))
         phone = ""
         if phone_in:
@@ -231,9 +225,6 @@ class SuperAdminUserListCreateView(APIView):
                 phone = normalize_and_validate_phone(phone_in)
             except Exception as e:
                 return Response({'phone': [str(e)]}, status=status.HTTP_400_BAD_REQUEST)
-
-            if UserProfile.objects.filter(phone=phone).exists():
-                return Response({'phone': ['Phone number already registered.']}, status=status.HTTP_400_BAD_REQUEST)
 
         # 5. Password: Set or Generate
         generate_temp = data.get('generate_password', False)
@@ -302,125 +293,133 @@ class SuperAdminUserListCreateView(APIView):
                     validate_age(dob, min_age=13, role_name="Customer")
                 except Exception as e:
                     return Response({'date_of_birth': [str(e)]}, status=status.HTTP_400_BAD_REQUEST)
-                except Exception as e:
-                    return Response({'vehicle_number': [str(e)]}, status=status.HTTP_400_BAD_REQUEST)
 
-        elif role == 'CUSTOMER':
-            dob = data.get('date_of_birth')
-            if dob:
-                try:
-                    validate_age(dob, min_age=13)
-                except Exception as e:
-                    return Response({'date_of_birth': [str(e)]}, status=status.HTTP_400_BAD_REQUEST)
+        # 7. Check all conflicting fields together across active and soft-deleted rows
+        from food.identifier_service import check_identifier_conflicts, format_integrity_error_response
+        has_conflicts, conflict_data = check_identifier_conflicts(
+            username=username,
+            email=email,
+            phone=phone,
+            vehicle_number=v_num if role == 'RIDER' else None,
+            fssai_number=fssai if role == 'RESTAURANT_OWNER' else None,
+            restaurant_name=rest_name if role == 'RESTAURANT_OWNER' else None,
+            is_admin=True,
+            request=request
+        )
+        if has_conflicts:
+            return Response(conflict_data, status=status.HTTP_400_BAD_REQUEST)
 
-        # 7. Create User and Role Entity in Single Transaction
-        with transaction.atomic():
-            user = User.objects.create_user(
-                username=username,
-                email=email,
-                password=password,
-                first_name=full_name[:30]
-            )
-            if role == 'SUPER_ADMIN':
-                user.is_staff = True
-                user.is_superuser = True
-                user.save()
-
-            profile, _ = UserProfile.objects.get_or_create(user=user)
-            profile.role = role
-            profile.full_name = full_name
-            profile.phone = phone
-            profile.is_email_verified = True
-            profile.must_change_password = bool(temp_password)
-            profile.save()
-
-            Wallet.objects.get_or_create(user=user)
-
-            extra_response_data = {}
-
-            if role == 'RESTAURANT_OWNER':
-                restaurant = Restaurant.objects.create(
-                    owner=user,
-                    name=rest_name,
-                    cuisine=cuisines,
-                    cuisines=cuisines,
-                    address=address,
-                    lat=Decimal(str(lat_d)),
-                    lng=Decimal(str(lng_d)),
-                    opening_hours=data.get('opening_hours', '09:00 - 23:00'),
-                    min_order=Decimal(str(data.get('min_order', 100))),
-                    delivery_radius_km=Decimal(str(data.get('delivery_radius_km', 8))),
-                    image_url=data.get('logo_url', ''),
-                    banner_url=data.get('banner_url', ''),
-                    is_approved=True,
-                    approval_status='APPROVED',
-                    is_open=True,
-                    is_accepting_orders=True,
+        # 8. Create User and Role Entity in Single Transaction
+        try:
+            with transaction.atomic():
+                user = User.objects.create_user(
+                    username=username,
+                    email=email,
+                    password=password,
+                    first_name=full_name[:30]
                 )
-                extra_response_data['restaurant'] = {
-                    'id': restaurant.id,
-                    'name': restaurant.name,
-                    'cuisines': restaurant.cuisine,
-                    'address': restaurant.address,
-                    'lat': float(restaurant.lat),
-                    'lng': float(restaurant.lng),
-                }
-
-            elif role == 'RIDER':
-                v_type = data.get('vehicle_type', 'Bike')
-                rider_profile, _ = RiderProfile.objects.get_or_create(
-                    user=user,
-                    defaults={
+                if role == 'SUPER_ADMIN':
+                    user.is_staff = True
+                    user.is_superuser = True
+                    user.save()
+    
+                profile, _ = UserProfile.objects.get_or_create(user=user)
+                profile.role = role
+                profile.full_name = full_name
+                profile.phone = phone
+                profile.is_email_verified = True
+                profile.must_change_password = bool(temp_password)
+                profile.save()
+    
+                Wallet.objects.get_or_create(user=user)
+    
+                extra_response_data = {}
+    
+                if role == 'RESTAURANT_OWNER':
+                    restaurant = Restaurant.objects.create(
+                        owner=user,
+                        name=rest_name,
+                        cuisine=cuisines,
+                        cuisines=cuisines,
+                        address=address,
+                        lat=Decimal(str(lat_d)),
+                        lng=Decimal(str(lng_d)),
+                        opening_hours=data.get('opening_hours', '09:00 - 23:00'),
+                        min_order=Decimal(str(data.get('min_order', 100))),
+                        delivery_radius_km=Decimal(str(data.get('delivery_radius_km', 8))),
+                        image_url=data.get('logo_url', ''),
+                        banner_url=data.get('banner_url', ''),
+                        is_approved=True,
+                        approval_status='APPROVED',
+                        is_open=True,
+                        is_accepting_orders=True,
+                    )
+                    extra_response_data['restaurant'] = {
+                        'id': restaurant.id,
+                        'name': restaurant.name,
+                        'cuisines': restaurant.cuisine,
+                        'address': restaurant.address,
+                        'lat': float(restaurant.lat),
+                        'lng': float(restaurant.lng),
+                    }
+    
+                elif role == 'RIDER':
+                    v_type = data.get('vehicle_type', 'Bike')
+                    rider_profile, _ = RiderProfile.objects.get_or_create(
+                        user=user,
+                        defaults={
+                            'vehicle_type': v_type,
+                            'vehicle_number': data.get('vehicle_number', ''),
+                            'approval_status': 'APPROVED',
+                        }
+                    )
+                    r_lat = data.get('lat')
+                    r_lng = data.get('lng')
+                    if r_lat is not None and r_lng is not None:
+                        profile.current_lat = Decimal(str(r_lat))
+                        profile.current_lng = Decimal(str(r_lng))
+                        profile.is_online = True
+                        profile.last_location_time = timezone.now()
+                        profile.save()
+    
+                    extra_response_data['rider'] = {
                         'vehicle_type': v_type,
-                        'vehicle_number': data.get('vehicle_number', ''),
+                        'vehicle_number': rider_profile.vehicle_number,
                         'approval_status': 'APPROVED',
                     }
+    
+                elif role == 'CUSTOMER':
+                    CustomerProfile.objects.get_or_create(user=user)
+                    addr_line = data.get('default_address') or data.get('address')
+                    if addr_line:
+                        c_lat = Decimal(str(data.get('lat', '13.0569')))
+                        c_lng = Decimal(str(data.get('lng', '80.2425')))
+                        addr = Address.objects.create(
+                            user=user,
+                            label=data.get('address_label', 'Home'),
+                            address_line=addr_line,
+                            lat=c_lat,
+                            lng=c_lng,
+                            is_default=True
+                        )
+                        extra_response_data['customer'] = {
+                            'default_address': addr.address_line,
+                            'lat': float(addr.lat),
+                            'lng': float(addr.lng),
+                        }
+    
+                # Audit Log
+                log_admin_action(
+                    request,
+                    'USER_CREATE',
+                    'User',
+                    user.id,
+                    {},
+                    {'username': user.username, 'role': role, 'full_name': full_name},
+                    data.get('reason', f"Created {role} user {username}")
                 )
-                r_lat = data.get('lat')
-                r_lng = data.get('lng')
-                if r_lat is not None and r_lng is not None:
-                    profile.current_lat = Decimal(str(r_lat))
-                    profile.current_lng = Decimal(str(r_lng))
-                    profile.is_online = True
-                    profile.last_location_time = timezone.now()
-                    profile.save()
-
-                extra_response_data['rider'] = {
-                    'vehicle_type': v_type,
-                    'vehicle_number': rider_profile.vehicle_number,
-                    'approval_status': 'APPROVED',
-                }
-
-            elif role == 'CUSTOMER':
-                CustomerProfile.objects.get_or_create(user=user)
-                addr_line = data.get('default_address') or data.get('address')
-                if addr_line:
-                    c_lat = Decimal(str(data.get('lat', '13.0569')))
-                    c_lng = Decimal(str(data.get('lng', '80.2425')))
-                    addr = Address.objects.create(
-                        user=user,
-                        label=data.get('address_label', 'Home'),
-                        address_line=addr_line,
-                        lat=c_lat,
-                        lng=c_lng,
-                        is_default=True
-                    )
-                    extra_response_data['customer'] = {
-                        'default_address': addr.address_line,
-                        'lat': float(addr.lat),
-                        'lng': float(addr.lng),
-                    }
-
-            # Audit Log
-            log_admin_action(
-                request,
-                'USER_CREATE',
-                'User',
-                user.id,
-                {},
-                {'username': user.username, 'role': role, 'full_name': full_name},
-                data.get('reason', f"Created {role} user {username}")
-            )
+        except IntegrityError as e:
+            return format_integrity_error_response(e, is_admin=True)
 
         # Send welcome email if requested
         if data.get('send_welcome_email', True) and user.email:
@@ -572,40 +571,72 @@ class SuperAdminUserDetailView(APIView):
                 return Response({'detail': 'Role changes are only permitted between non-admin roles (Customer, Rider, Restaurant Owner).'}, status=status.HTTP_400_BAD_REQUEST)
             prof.role = target_role
 
+        # Check identifier conflicts before updating
+        new_username = data.get('username') if 'username' in data and data['username'].strip().lower() != u.username.lower() else None
+        new_email = data.get('email') if 'email' in data and data['email'].strip().lower() != u.email.lower() else None
+        new_phone = data.get('phone') if 'phone' in data and data['phone'].strip() != prof.phone else None
+        new_veh = data.get('vehicle_number') if 'vehicle_number' in data and hasattr(u, 'rider_profile') and data['vehicle_number'].strip() != u.rider_profile.vehicle_number else None
+        new_fssai = data.get('fssai_number') if 'fssai_number' in data and data['fssai_number'].strip() != prof.fssai_number else None
+        new_rname = data.get('restaurant_name') if 'restaurant_name' in data and u.owned_restaurants.exists() and data['restaurant_name'].strip() != u.owned_restaurants.first().name else None
+
+        if any([new_username, new_email, new_phone, new_veh, new_fssai, new_rname]):
+            from food.identifier_service import check_identifier_conflicts
+            has_conflicts, conflict_data = check_identifier_conflicts(
+                username=new_username,
+                email=new_email,
+                phone=new_phone,
+                vehicle_number=new_veh,
+                fssai_number=new_fssai,
+                restaurant_name=new_rname,
+                exclude_user_id=u.id,
+                is_admin=True,
+                request=request
+            )
+            if has_conflicts:
+                return Response(conflict_data, status=status.HTTP_400_BAD_REQUEST)
+
+        if 'username' in data and new_username:
+            u.username = new_username
+
         if 'full_name' in data or 'name' in data:
             name = data.get('full_name') or data.get('name')
             prof.full_name = name
             u.first_name = name[:30]
 
         if 'phone' in data:
-            prof.phone = data['phone']
+            from food.identifier_service import normalize_phone_number
+            prof.phone = normalize_phone_number(data['phone'])
 
         if 'email' in data:
-            u.email = data['email']
+            u.email = str(data['email']).strip().lower()
 
         # Increment version on update
         prof.version += 1
 
-        u.save()
-        prof.save()
+        from food.identifier_service import format_integrity_error_response, normalize_vehicle_number
+        try:
+            u.save()
+            prof.save()
 
-        # Update role-specific fields
-        if prof.role == 'RESTAURANT_OWNER':
-            rest = Restaurant.objects.filter(owner=u).first()
-            if rest:
-                if 'restaurant_name' in data:
-                    rest.name = data['restaurant_name']
-                if 'cuisines' in data:
-                    rest.cuisines = data['cuisines']
-                rest.save()
+            # Update role-specific fields
+            if prof.role == 'RESTAURANT_OWNER':
+                rest = Restaurant.objects.filter(owner=u).first()
+                if rest:
+                    if 'restaurant_name' in data:
+                        rest.name = data['restaurant_name']
+                    if 'cuisines' in data:
+                        rest.cuisines = data['cuisines']
+                    rest.save()
 
-        elif prof.role in ['RIDER', 'DELIVERY']:
-            if hasattr(u, 'rider_profile'):
-                if 'vehicle_type' in data:
-                    u.rider_profile.vehicle_type = data['vehicle_type']
-                if 'vehicle_number' in data:
-                    u.rider_profile.vehicle_number = data['vehicle_number']
-                u.rider_profile.save()
+            elif prof.role in ['RIDER', 'DELIVERY']:
+                if hasattr(u, 'rider_profile'):
+                    if 'vehicle_type' in data:
+                        u.rider_profile.vehicle_type = data['vehicle_type']
+                    if 'vehicle_number' in data:
+                        u.rider_profile.vehicle_number = normalize_vehicle_number(data['vehicle_number'])
+                    u.rider_profile.save()
+        except IntegrityError as e:
+            return format_integrity_error_response(e, is_admin=True)
 
         new_val = {'full_name': prof.full_name, 'phone': prof.phone, 'email': u.email, 'role': prof.role}
         log_admin_action(request, 'USER_UPDATE', 'User', u.id, old_val, new_val, data.get('reason', 'User edited by admin'))
@@ -801,27 +832,139 @@ class SuperAdminUserForceLogoutView(APIView):
 class SuperAdminUserRestoreView(APIView):
     """
     POST /api/superadmin/users/<pk>/restore/
-    Restores soft-deleted user from Trash.
+    Restores soft-deleted user from Trash. Blocks if identifiers conflict with an active account.
     """
     permission_classes = [IsSuperAdmin]
 
     def post(self, request, pk):
+        reason = request.data.get('reason', 'Restored from trash by admin').strip()
         try:
             u = User.objects.select_related('profile').get(pk=pk)
         except User.DoesNotExist:
             return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         prof = u.profile
+        if not prof.is_deleted:
+            return Response({'detail': 'User is already active.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        target_username = request.data.get('username', '').strip() or u.username
+        target_email = request.data.get('email', '').strip().lower() or u.email
+
+        # Check for conflicts with currently active users
+        active_conflict = User.objects.filter(
+            Q(username__iexact=target_username) | Q(email__iexact=target_email)
+        ).exclude(pk=u.pk).filter(profile__is_deleted=False).first()
+
+        if not active_conflict and prof.phone:
+            active_prof = UserProfile.objects.filter(phone=prof.phone, is_deleted=False).exclude(user=u).first()
+            if active_prof:
+                active_conflict = active_prof.user
+
+        if active_conflict:
+            return Response({
+                'code': 'duplicate',
+                'detail': f'Cannot restore user {target_username}: Identifiers conflict with active user {active_conflict.username}.',
+                'conflict_user_id': active_conflict.id
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        before = {'is_deleted': True, 'is_active': False}
         prof.is_deleted = False
         prof.deleted_at = None
         prof.deleted_by = None
         prof.save()
 
+        u.username = target_username
+        u.email = target_email
         u.is_active = True
         u.save()
 
-        log_admin_action(request, 'USER_RESTORE', 'User', u.id, {'is_deleted': True}, {'is_deleted': False}, request.data.get('reason', 'Restored from trash'))
+        # Restore owned restaurant if owner
+        if prof.role == 'RESTAURANT_OWNER':
+            for rest in u.owned_restaurants.all():
+                rest.is_deleted = False
+                rest.deleted_at = None
+                rest.save()
+
+        log_admin_action(request, 'USER_RESTORE', 'User', u.id, before, {'is_deleted': False, 'is_active': True}, reason)
         return Response({'detail': f'User {u.username} has been restored successfully.'})
+
+
+class SuperAdminUserReleaseIdentifiersView(APIView):
+    """
+    POST /api/superadmin/users/<pk>/release-identifiers/
+    Release identifiers now: needs reason, is audited.
+    If user has NO history -> hard deletes.
+    If user has history -> anonymizes user (username deleted_<id>, email deleted+<id>@invalid.local, phone null)
+    so identifiers become free while old orders, earnings and audit rows stay intact.
+    """
+    permission_classes = [IsSuperAdmin]
+
+    def post(self, request, pk):
+        reason = request.data.get('reason', '').strip()
+        if not reason:
+            return Response({'detail': 'A reason is required to release identifiers.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            u = User.objects.select_related('profile').get(pk=pk)
+        except User.DoesNotExist:
+            return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        from food.identifier_service import user_has_history, anonymize_user
+        if not user_has_history(u):
+            # No history: permanent hard delete
+            uname = u.username
+            u_id = u.id
+            u.delete()
+            AuditLog.objects.create(
+                actor=request.user,
+                action='USER_HARD_DELETE',
+                target_type='User',
+                target_id=str(u_id),
+                before={'username': uname},
+                after={'deleted': True},
+                reason=reason
+            )
+            return Response({
+                'detail': f'User {uname} permanently deleted and identifiers released.',
+                'action': 'HARD_DELETED'
+            })
+        else:
+            # Has history: anonymize
+            anonymize_user(u, reason=reason, actor=request.user)
+            return Response({
+                'detail': f'User {u.id} anonymized and identifiers released.',
+                'action': 'ANONYMIZED'
+            })
+
+
+class SuperAdminUserAvailabilityView(APIView):
+    """
+    GET /api/superadmin/users/availability/?field=...&value=...
+    Admin availability check returning user_id, active/deleted reason, and full collision details.
+    """
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        field = request.query_params.get('field') or request.query_params.get('type')
+        value = request.query_params.get('value', '').strip()
+        if not field or not value:
+            return Response({'available': False, 'reason': 'Field and value are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        from food.identifier_service import check_identifier_conflicts
+        kwargs = {field: value, 'is_admin': True, 'request': request}
+        has_conflicts, conflict_data = check_identifier_conflicts(**kwargs)
+        if has_conflicts:
+            det = conflict_data['details'].get(field, {})
+            msg = conflict_data['errors'].get(field, ['Identifier unavailable'])[0]
+            return Response({
+                'available': False,
+                'status': 'DELETED' if det.get('is_deleted') else 'ACTIVE',
+                'reason': msg,
+                'user_id': det.get('user_id'),
+                'details': det,
+                'message': msg
+            })
+        return Response({'available': True, 'status': 'AVAILABLE', 'reason': 'available'})
 
 
 class SuperAdminUserHardDeleteView(APIView):
@@ -845,13 +988,10 @@ class SuperAdminUserHardDeleteView(APIView):
             return Response({'detail': 'User must be moved to Trash before permanent deletion.'}, status=status.HTTP_400_BAD_REQUEST)
 
         # Check for financial or operational records
-        has_orders = Order.objects.filter(Q(user=u) | Q(delivery_partner=u) | Q(restaurant__owner=u)).exists()
-        has_wallet_tx = WalletTransaction.objects.filter(wallet__user=u).exists()
-        has_earnings = RiderEarning.objects.filter(rider=u).exists()
-
-        if has_orders or has_wallet_tx or has_earnings:
+        from food.identifier_service import user_has_history
+        if user_has_history(u):
             return Response({
-                'detail': 'Hard delete blocked: User has associated orders, wallet transactions, or financial records.',
+                'detail': 'Hard delete blocked: User has associated orders, earnings, wallet transactions, or history. Release identifiers (anonymize) instead.',
                 'blocked': True
             }, status=status.HTTP_400_BAD_REQUEST)
 
@@ -987,6 +1127,11 @@ class SuperAdminUserImportCsvView(APIView):
         reader = csv.DictReader(io.StringIO(decoded))
         errors = []
         valid_rows = []
+        seen_usernames = {}
+        seen_emails = {}
+        seen_phones = {}
+
+        from food.identifier_service import check_identifier_conflicts, normalize_phone_number
 
         for row_idx, row in enumerate(reader, start=1):
             username = str(row.get('username', '')).strip()
@@ -1001,16 +1146,47 @@ class SuperAdminUserImportCsvView(APIView):
             # Check required fields
             if not username:
                 row_errs.append('Username is required.')
-            elif User.objects.filter(username__iexact=username).exists():
-                row_errs.append(f'Username "{username}" is already taken.')
+            else:
+                u_lower = username.lower()
+                if u_lower in seen_usernames:
+                    row_errs.append(f'Duplicate username "{username}" within CSV file (row {seen_usernames[u_lower]}).')
+                else:
+                    seen_usernames[u_lower] = row_idx
 
             if not email:
                 row_errs.append('Email is required.')
-            elif User.objects.filter(email__iexact=email).exists():
-                row_errs.append(f'Email "{email}" is already registered.')
+            else:
+                e_lower = email.lower()
+                if e_lower in seen_emails:
+                    row_errs.append(f'Duplicate email "{email}" within CSV file (row {seen_emails[e_lower]}).')
+                else:
+                    seen_emails[e_lower] = row_idx
+
+            clean_phone = ''
+            if phone:
+                clean_phone = normalize_phone_number(phone)
+                p_key = clean_phone or phone
+                if p_key in seen_phones:
+                    row_errs.append(f'Duplicate phone "{phone}" within CSV file (row {seen_phones[p_key]}).')
+                else:
+                    seen_phones[p_key] = row_idx
 
             if role not in ['CUSTOMER', 'RIDER', 'RESTAURANT_OWNER', 'SUPER_ADMIN']:
                 row_errs.append(f'Invalid role "{role}".')
+
+            # Multi-field identifier conflict check across active and deleted rows
+            if username and email:
+                has_conflicts, conflict_data = check_identifier_conflicts(
+                    username=username,
+                    email=email,
+                    phone=clean_phone or phone,
+                    is_admin=True,
+                    request=request
+                )
+                if has_conflicts:
+                    for f_name, msgs in conflict_data['errors'].items():
+                        for m in msgs:
+                            row_errs.append(m)
 
             if password:
                 try:
@@ -1028,7 +1204,7 @@ class SuperAdminUserImportCsvView(APIView):
                     'role': role,
                     'email': email,
                     'full_name': full_name,
-                    'phone': phone,
+                    'phone': clean_phone or phone,
                     'password': password
                 })
 

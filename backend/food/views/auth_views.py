@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from django.db import IntegrityError
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -47,9 +48,28 @@ class RegisterView(APIView):
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
+        # Early check for identifier conflicts (active and soft-deleted rows under retention)
+        from ..identifier_service import check_identifier_conflicts, format_integrity_error_response
+        has_conflicts, conflict_data = check_identifier_conflicts(
+            username=data.get('username'),
+            email=data.get('email'),
+            phone=data.get('phone'),
+            vehicle_number=data.get('vehicle_number') if role in ['RIDER', 'DELIVERY'] else None,
+            fssai_number=data.get('fssai_number') if role == 'RESTAURANT_OWNER' else None,
+            restaurant_name=data.get('restaurant_name') if role == 'RESTAURANT_OWNER' else None,
+            is_admin=False,
+            request=request
+        )
+        if has_conflicts:
+            return Response(conflict_data, status=status.HTTP_400_BAD_REQUEST)
+
         serializer = RegisterSerializer(data=data)
         if serializer.is_valid():
-            user = serializer.save()
+            try:
+                user = serializer.save()
+            except IntegrityError as e:
+                return format_integrity_error_response(e, is_admin=False)
+
             Wallet.objects.get_or_create(user=user)
 
             # Generate 6-digit email OTP and send async verification email
@@ -74,6 +94,11 @@ class RegisterView(APIView):
                 'role': request_role,
                 'is_email_verified': False,
             }, status=status.HTTP_201_CREATED)
+
+        err_keys = set(serializer.errors.keys())
+        if err_keys.intersection({'username', 'email', 'phone', 'vehicle_number', 'fssai_number', 'restaurant_name'}):
+            resp_errors = {k: list(v) if isinstance(v, (list, tuple)) else [str(v)] for k, v in serializer.errors.items()}
+            return Response({'code': 'duplicate', 'errors': resp_errors, 'details': {}}, status=status.HTTP_400_BAD_REQUEST)
 
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -222,11 +247,13 @@ class CheckAvailabilityView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        check_type = request.query_params.get('type', '').strip().lower()
+        check_type = (request.query_params.get('type') or request.query_params.get('field') or '').strip().lower()
         value = request.query_params.get('value', '').strip()
 
         if not check_type or not value:
             return Response({'available': False, 'reason': 'Type and value are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        from ..identifier_service import check_identifier_conflicts
 
         if check_type == 'username':
             try:
@@ -237,8 +264,9 @@ class CheckAvailabilityView(APIView):
             if is_username_reserved(clean):
                 return Response({'available': False, 'reason': 'This username is reserved by the platform.'})
 
-            if User.objects.filter(username__iexact=clean).exists():
-                return Response({'available': False, 'reason': 'Username is already taken.'})
+            has_conflicts, conflict_data = check_identifier_conflicts(username=clean, is_admin=False, request=request)
+            if has_conflicts and 'username' in conflict_data['errors']:
+                return Response({'available': False, 'reason': conflict_data['errors']['username'][0]})
 
             return Response({'available': True, 'reason': 'Username is available.'})
 
@@ -250,10 +278,18 @@ class CheckAvailabilityView(APIView):
             if is_email_disposable(email):
                 return Response({'available': False, 'reason': 'Disposable email domains are not allowed.'})
 
-            if User.objects.filter(email__iexact=email).exists():
-                return Response({'available': False, 'reason': 'An account with this email already exists.'})
+            has_conflicts, conflict_data = check_identifier_conflicts(email=email, is_admin=False, request=request)
+            if has_conflicts and 'email' in conflict_data['errors']:
+                return Response({'available': False, 'reason': conflict_data['errors']['email'][0]})
 
             return Response({'available': True, 'reason': 'Email is available.'})
+
+        elif check_type in ['phone', 'mobile']:
+            has_conflicts, conflict_data = check_identifier_conflicts(phone=value, is_admin=False, request=request)
+            if has_conflicts and 'phone' in conflict_data['errors']:
+                return Response({'available': False, 'reason': conflict_data['errors']['phone'][0]})
+
+            return Response({'available': True, 'reason': 'Phone number is available.'})
 
         return Response({'available': False, 'reason': f'Unsupported check type: {check_type}'}, status=status.HTTP_400_BAD_REQUEST)
 

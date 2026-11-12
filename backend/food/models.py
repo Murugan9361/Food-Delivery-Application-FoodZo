@@ -822,6 +822,7 @@ class PlatformSetting(models.Model):
     rain_bonus_enabled = models.BooleanField(default=False)
     cash_in_hand_limit = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('2000.00'))
     rider_feed_radius_km = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('5.00'))
+    identifier_retention_days = models.IntegerField(default=30)
     updated_at = models.DateTimeField(auto_now=True)
 
     @classmethod

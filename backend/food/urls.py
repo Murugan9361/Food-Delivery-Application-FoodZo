@@ -86,7 +86,8 @@ from food.views.superadmin_user_views import (
     SuperAdminUserReactivateView, SuperAdminUserForceLogoutView,
     SuperAdminUserRestoreView, SuperAdminUserHardDeleteView,
     SuperAdminUserTrashListView as SuperAdminUserTrashView, SuperAdminUserBulkActionView,
-    SuperAdminUserImportCsvView
+    SuperAdminUserImportCsvView, SuperAdminUserReleaseIdentifiersView,
+    SuperAdminUserAvailabilityView
 )
 from food.views.rider_board_views import (
     SuperAdminOrderRidersView, OwnerOrderRidersView,
@@ -116,6 +117,7 @@ urlpatterns = [
     path('auth/forgot-password/', ForgotPasswordView.as_view(), name='forgot-password'),
     path('auth/reset-password/', ResetPasswordView.as_view(), name='reset-password'),
     path('auth/check-availability/', CheckAvailabilityView.as_view(), name='check-availability'),
+    path('auth/availability/', CheckAvailabilityView.as_view(), name='auth-availability'),
     path('token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('me/', MeView.as_view(), name='me'),
     path('profile/', ProfileView.as_view(), name='profile'),
@@ -215,6 +217,7 @@ urlpatterns = [
     # SuperAdmin Deposit & Settings for Rider
     path('superadmin/riders/<int:pk>/record-deposit/', SuperAdminRecordDepositView.as_view(), name='superadmin-record-deposit'),
     path('superadmin/platform-settings/', SuperAdminPlatformSettingsView.as_view(), name='superadmin-platform-settings'),
+    path('superadmin/settings/platform/', SuperAdminPlatformSettingsView.as_view(), name='superadmin-settings-platform'),
     path('superadmin/incentives/', SuperAdminIncentivePlanListCreateView.as_view(), name='superadmin-incentives'),
 
     # Restaurant Owner APIs (/api/owner/...)
@@ -331,6 +334,7 @@ urlpatterns = [
 
     # Hardening & User Management
     path('superadmin/users/', SuperAdminUserListCreateView.as_view(), name='superadmin-users-list-create'),
+    path('superadmin/users/availability/', SuperAdminUserAvailabilityView.as_view(), name='superadmin-user-availability'),
     path('superadmin/users/bulk/', SuperAdminUserBulkActionView.as_view(), name='superadmin-users-bulk'),
     path('superadmin/users/import-csv/', SuperAdminUserImportCsvView.as_view(), name='superadmin-users-import-csv'),
     path('superadmin/users/trash/', SuperAdminUserTrashView.as_view(), name='superadmin-users-trash'),
@@ -340,6 +344,7 @@ urlpatterns = [
     path('superadmin/users/<int:pk>/reactivate/', SuperAdminUserReactivateView.as_view(), name='superadmin-user-reactivate'),
     path('superadmin/users/<int:pk>/force-logout/', SuperAdminUserForceLogoutView.as_view(), name='superadmin-user-force-logout'),
     path('superadmin/users/<int:pk>/restore/', SuperAdminUserRestoreView.as_view(), name='superadmin-user-restore'),
+    path('superadmin/users/<int:pk>/release-identifiers/', SuperAdminUserReleaseIdentifiersView.as_view(), name='superadmin-user-release-identifiers'),
     path('superadmin/users/<int:pk>/hard-delete/', SuperAdminUserHardDeleteView.as_view(), name='superadmin-user-hard-delete'),
     path('superadmin/users/<int:pk>/role/', SuperAdminUserRoleView.as_view(), name='superadmin-user-role'),
     path('superadmin/users/<int:pk>/unlock-otp/', SuperAdminUserUnlockOtpView.as_view(), name='superadmin-user-unlock-otp'),
