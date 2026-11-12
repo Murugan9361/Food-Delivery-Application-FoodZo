@@ -153,7 +153,14 @@ export default function Register() {
 
     setLoading(true);
     try {
-      const res = await api.post('auth/register/', form);
+      const payload = { ...form };
+      if (!payload.date_of_birth) delete payload.date_of_birth;
+      if (!payload.fssai_number) delete payload.fssai_number;
+      if (!payload.gstin_number) delete payload.gstin_number;
+      if (!payload.emergency_contact) delete payload.emergency_contact;
+      if (!payload.vehicle_number) delete payload.vehicle_number;
+      if (!payload.restaurant_cuisine) delete payload.restaurant_cuisine;
+      const res = await api.post('auth/register/', payload);
       toast.success(res.data.message || 'OTP sent! Please check your email inbox.');
       setStep('OTP');
       setCooldown(60);

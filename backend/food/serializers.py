@@ -58,6 +58,20 @@ class RegisterSerializer(serializers.Serializer):
     lat = serializers.FloatField(required=False, allow_null=True)
     lng = serializers.FloatField(required=False, allow_null=True)
 
+    def to_internal_value(self, data):
+        if hasattr(data, 'copy'):
+            data = data.copy()
+        elif isinstance(data, dict):
+            data = dict(data)
+        if isinstance(data, dict):
+            if 'date_of_birth' in data and (data['date_of_birth'] == '' or data['date_of_birth'] is None):
+                data['date_of_birth'] = None
+            if 'lat' in data and data['lat'] == '':
+                data['lat'] = None
+            if 'lng' in data and data['lng'] == '':
+                data['lng'] = None
+        return super().to_internal_value(data)
+
     def validate_honeypot(self, value):
         if value and value.strip():
             raise serializers.ValidationError("Bot activity detected.")

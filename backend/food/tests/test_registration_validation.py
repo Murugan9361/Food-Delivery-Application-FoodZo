@@ -369,3 +369,20 @@ class RegistrationValidationTests(TestCase):
         res = self.client.post('/api/auth/register/', payload, format='json')
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('india', str(res.data).lower())
+
+    def test_TC626_registration_with_empty_date_of_birth_succeeds(self):
+        payload = {
+            'full_name': 'Balaji R',
+            'username': 'balaji_r_test',
+            'email': 'balajir_test@example.com',
+            'phone': '9876543243',
+            'password': 'SecurePassword123!',
+            'role': 'CUSTOMER',
+            'date_of_birth': '',
+            'fssai_number': '',
+            'gstin_number': '',
+        }
+        res = self.client.post('/api/auth/register/', payload, format='json')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
+        user = User.objects.get(username='balaji_r_test')
+        self.assertIsNone(user.profile.date_of_birth)
