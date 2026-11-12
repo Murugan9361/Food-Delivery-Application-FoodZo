@@ -243,20 +243,25 @@ export default function DeliveryDashboard() {
   usePolling(fetchActiveOrders, 5000, { enabled: Boolean(primaryOrder), pauseWhenHidden: false });
   usePolling(fetchDemandZones, 30000, { enabled: isOnline, pauseWhenHidden: true });
 
-  // Stream GPS heartbeat
+  // Stream GPS heartbeat continuously every 10 seconds while online
   useEffect(() => {
-    if (!position || !isOnline) return;
-    const now = Date.now();
-    if (now - lastHeartbeatSent.current > 10000) {
-      lastHeartbeatSent.current = now;
+    if (!isOnline) return;
+
+    const sendHeartbeat = () => {
+      const lat = position?.lat || profileData?.current_lat || 13.0870;
+      const lng = position?.lng || profileData?.current_lng || 80.2150;
       api.post('rider/heartbeat/', {
-        lat: position.lat,
-        lng: position.lng,
-        heading: position.heading || 0,
-        source: 'GPS',
+        lat,
+        lng,
+        heading: position?.heading || 0,
+        source: position ? 'GPS' : 'MOCK_GPS',
       }).catch(() => {});
-    }
-  }, [position, isOnline]);
+    };
+
+    sendHeartbeat();
+    const interval = setInterval(sendHeartbeat, 10000);
+    return () => clearInterval(interval);
+  }, [isOnline, position, profileData]);
 
   // Offer 30s Countdown timer
   useEffect(() => {

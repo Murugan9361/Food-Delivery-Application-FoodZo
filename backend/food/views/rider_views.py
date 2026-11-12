@@ -397,6 +397,50 @@ class RiderOffersView(APIView):
             expires_at__gt=now
         ).select_related('order__restaurant', 'order__user')
 
+        # If no active offers, automatically check for unassigned orders that need a rider
+        if not offers.exists():
+            active_orders_count = Order.objects.filter(
+                delivery_partner=user,
+                status__in=['ACCEPTED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY']
+            ).count()
+            if active_orders_count == 0:
+                unassigned_orders = Order.objects.filter(
+                    delivery_partner__isnull=True,
+                    status__in=['READY', 'PREPARING', 'ACCEPTED', 'PLACED']
+                ).exclude(
+                    delivery_offers__rider=user,
+                    delivery_offers__status='DECLINED'
+                ).order_by('-created_at')
+
+                for unassigned_o in unassigned_orders[:3]:
+                    o_lat = float(unassigned_o.restaurant.lat)
+                    o_lng = float(unassigned_o.restaurant.lng)
+                    r_lat = float(user_prof.current_lat or o_lat)
+                    r_lng = float(user_prof.current_lng or o_lng)
+                    dist_km = haversine(r_lat, r_lng, o_lat, o_lng) / 1000.0
+                    if dist_km <= 15.0:
+                        off, _ = DeliveryOffer.objects.get_or_create(
+                            order=unassigned_o,
+                            rider=user,
+                            defaults={
+                                'status': 'PENDING',
+                                'expires_at': now + timedelta(seconds=35),
+                                'wave': 1,
+                            }
+                        )
+                        if off.status != 'PENDING' or off.expires_at <= now:
+                            off.status = 'PENDING'
+                            off.expires_at = now + timedelta(seconds=35)
+                            off.save(update_fields=['status', 'expires_at'])
+                        break
+
+                offers = DeliveryOffer.objects.filter(
+                    rider=user,
+                    status='PENDING',
+                    order__delivery_partner__isnull=True,
+                    expires_at__gt=now
+                ).select_related('order__restaurant', 'order__user')
+
         results = []
         for off in offers:
             o = off.order
