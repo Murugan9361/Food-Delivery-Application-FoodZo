@@ -96,7 +96,7 @@ class TwilioSmsNotificationTests(TestCase):
         from config.settings import mask_twilio_sid, mask_phone_number
 
         # Verify masking function hides credentials
-        masked_sid = mask_twilio_sid('ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')
+        masked_sid = mask_twilio_sid('AC0000000000000000000000000000652f')
         self.assertTrue(masked_sid.startswith('AC'))
         self.assertTrue(masked_sid.endswith('652f'))
         self.assertIn('****', masked_sid)
