@@ -46,12 +46,8 @@ export default function Login() {
       if (data?.code === 'EMAIL_NOT_VERIFIED') {
         setUnverifiedEmail(data.email || '');
         setUnverifiedModal(true);
-        if (data?.dev_otp) {
-          toast.success(`[DEV MODE] OTP: ${data.dev_otp}`, { duration: 10000 });
-          setOtpCode(data.dev_otp);
-        } else {
-          toast.error('Email not verified. Please enter the OTP sent to your email.');
-        }
+        setOtpCode('');
+        toast.error('Email not verified. Please enter the OTP sent to your email.');
       } else {
         toast.error(data?.detail || 'Invalid username or password');
       }

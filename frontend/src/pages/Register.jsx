@@ -182,12 +182,8 @@ export default function Register() {
       if (!payload.vehicle_number) delete payload.vehicle_number;
       if (!payload.restaurant_cuisine) delete payload.restaurant_cuisine;
       const res = await api.post('auth/register/', payload);
-      if (res.data?.dev_otp) {
-        toast.success(`[DEV MODE] OTP: ${res.data.dev_otp}`, { duration: 8000 });
-        setOtpValue(res.data.dev_otp);
-      } else {
-        toast.success(res.data.message || 'OTP sent! Please check your email inbox.');
-      }
+      toast.success(res.data?.message || 'Verification OTP sent! Please check your email inbox.');
+      setOtpValue('');
       setStep('OTP');
       setCooldown(60);
     } catch (err) {
