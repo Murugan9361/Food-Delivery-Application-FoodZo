@@ -12,7 +12,8 @@ from food.models import (
     OrderEvent, DeliveryOffer, RiderBoard, Wallet, WalletTransaction, Notification, SupportTicket,
     RiderProfile, CustomerProfile, AdminAlert, Payout, RiderLocationHistory, RiderShiftLog,
     RiderOrderStep, RiderEarning, RiderIncentiveProgress, CashDeposit, RiderRating,
-    SOSAlert, OrderMessage, EmailLog, AuditLog, Favorite, Collection
+    SOSAlert, OrderMessage, EmailLog, AuditLog, Favorite, Collection,
+    DeliveryPin, AddressIssue
 )
 from food.seed.seeder import seed_demo_system
 
@@ -63,6 +64,8 @@ class Command(BaseCommand):
             'rider_earnings': purge(RiderEarning),
             'orders': purge(Order),
             'delivery_offers': purge(DeliveryOffer),
+            'delivery_pins': purge(DeliveryPin),
+            'address_issues': purge(AddressIssue),
             'notifications': purge(Notification),
             'reviews': purge(Review),
             'coupon_usages': purge(CouponUsage),
