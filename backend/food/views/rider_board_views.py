@@ -113,8 +113,9 @@ class SuperAdminOrderDispatchView(APIView):
         if order.delivery_partner is not None:
             return Response({'detail': 'Order already has an assigned rider.', 'status': 'ALREADY_ASSIGNED'}, status=status.HTTP_400_BAD_REQUEST)
 
+        mode = request.data.get('mode')
         rider_id = request.data.get('rider_id')
-        if rider_id:
+        if not mode and rider_id:
             from ..dispatch import manual_dispatch_rider
             try:
                 target_rider = User.objects.get(pk=rider_id)
@@ -123,7 +124,7 @@ class SuperAdminOrderDispatchView(APIView):
             except User.DoesNotExist:
                 return Response({'detail': 'Rider not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        mode = request.data.get('mode', 'auto')
+        mode = mode or 'auto'
         reason = request.data.get('reason', '')
         override_ineligible = request.data.get('override_ineligible', False)
 
@@ -319,8 +320,9 @@ class OwnerOrderDispatchView(APIView):
         if order.delivery_partner is not None:
             return Response({'detail': 'Order already has an assigned rider.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        mode = request.data.get('mode')
         rider_id = request.data.get('rider_id')
-        if rider_id:
+        if not mode and rider_id:
             from ..dispatch import manual_dispatch_rider
             try:
                 target_rider = User.objects.get(pk=rider_id)
@@ -329,7 +331,7 @@ class OwnerOrderDispatchView(APIView):
             except User.DoesNotExist:
                 return Response({'detail': 'Rider not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        mode = request.data.get('mode', 'auto')
+        mode = mode or 'auto'
         if mode == 'direct':
             return Response({'detail': 'Direct rider assignment is restricted to Super Administrators.'}, status=status.HTTP_403_FORBIDDEN)
 

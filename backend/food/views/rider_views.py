@@ -161,6 +161,22 @@ class RiderProfileView(APIView):
 class RiderOnboardingDocumentsView(APIView):
     permission_classes = [IsDeliveryPartner]
 
+    def get(self, request):
+        user = request.user
+        rp, _ = RiderProfile.objects.get_or_create(user=user)
+        return Response({
+            'photo_url': rp.photo_url,
+            'vehicle_type': rp.vehicle_type,
+            'vehicle_number': rp.vehicle_number,
+            'vehicle_rc_url': rp.vehicle_rc_url,
+            'vehicle_licence_url': rp.vehicle_licence_url,
+            'id_proof_url': rp.id_proof_url,
+            'bank_masked': rp.bank_masked,
+            'emergency_contact': rp.emergency_contact,
+            'completeness_percentage': rp.completeness_percentage,
+            'approval_status': rp.approval_status
+        })
+
     def post(self, request):
         user = request.user
         rp, _ = RiderProfile.objects.get_or_create(user=user)
@@ -720,9 +736,11 @@ class RiderPickedUpView(APIView):
             return Response({'detail': 'Order ID mismatch confirmation failed.'}, status=status.HTTP_400_BAD_REQUEST)
 
         actual_item_count = order.items.count()
+        total_quantity = sum(item.quantity for item in order.items.all())
         if item_count is not None and str(item_count).strip():
             try:
-                if int(item_count) != actual_item_count:
+                val = int(item_count)
+                if val != actual_item_count and val != total_quantity:
                     return Response({'detail': f'Item count mismatch. Expected {actual_item_count}.'}, status=status.HTTP_400_BAD_REQUEST)
             except (ValueError, TypeError):
                 return Response({'detail': 'Invalid item count.'}, status=status.HTTP_400_BAD_REQUEST)

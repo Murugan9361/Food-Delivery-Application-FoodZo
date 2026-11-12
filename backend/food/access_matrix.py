@@ -111,7 +111,7 @@ def classify_endpoint(path):
         '/api/cuisines', '/api/collections', '/api/login',
         '/api/register', '/api/health', '/api/track',
         '/api/token/refresh/', '/api/search/suggest/',
-        '/api/coupons/'
+        '/api/coupons/', '/api/webhooks/', '/api/t/'
     ]
     if any(normalized.startswith(pfx) for pfx in public_prefixes):
         return 'PUBLIC', {

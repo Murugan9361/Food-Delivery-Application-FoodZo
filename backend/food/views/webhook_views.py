@@ -6,7 +6,16 @@ from django.views.decorators.csrf import csrf_exempt
 from rest_framework.views import APIView
 from rest_framework.permissions import AllowAny
 from rest_framework.throttling import AnonRateThrottle
-from twilio.request_validator import RequestValidator
+
+try:
+    from twilio.request_validator import RequestValidator
+except ImportError:
+    class RequestValidator:
+        def __init__(self, auth_token=None):
+            self.auth_token = auth_token
+
+        def validate(self, url, params, signature):
+            return False
 
 from food.models import SmsLog
 

@@ -24,6 +24,31 @@ class RiderWorkflowTests(APITestCase):
     def setUpTestData(cls):
         seed_demo_system()
 
+        # Multi-rider test fixtures (rider2 and rider3)
+        rider2, _ = User.objects.get_or_create(username='rider2', defaults={'email': 'rider2@foodzo.com'})
+        rider2.set_password('rider1234')
+        rider2.save()
+        UserProfile.objects.update_or_create(
+            user=rider2,
+            defaults={'role': 'RIDER', 'is_email_verified': True, 'is_online': True, 'current_lat': Decimal('13.0450'), 'current_lng': Decimal('80.2300'), 'last_location_time': timezone.now()}
+        )
+        RiderProfile.objects.update_or_create(
+            user=rider2,
+            defaults={'approval_status': 'APPROVED', 'availability_status': 'ONLINE_AVAILABLE', 'vehicle_type': 'bike', 'cash_in_hand': Decimal('0.00'), 'acceptance_rate': Decimal('90.00')}
+        )
+
+        rider3, _ = User.objects.get_or_create(username='rider3', defaults={'email': 'rider3@foodzo.com'})
+        rider3.set_password('rider1234')
+        rider3.save()
+        UserProfile.objects.update_or_create(
+            user=rider3,
+            defaults={'role': 'RIDER', 'is_email_verified': True, 'is_online': True, 'current_lat': Decimal('12.9800'), 'current_lng': Decimal('80.2200'), 'last_location_time': timezone.now()}
+        )
+        RiderProfile.objects.update_or_create(
+            user=rider3,
+            defaults={'approval_status': 'APPROVED', 'availability_status': 'ONLINE_AVAILABLE', 'vehicle_type': 'bike', 'cash_in_hand': Decimal('0.00'), 'acceptance_rate': Decimal('85.00')}
+        )
+
     def setUp(self):
         self.superadmin = User.objects.get(username='superadmin')
         self.rider1 = User.objects.get(username='rider1')
@@ -648,6 +673,19 @@ class RiderWorkflowTests(APITestCase):
         self.assertEqual(comp['rain_bonus'], Decimal('15.00'))
 
     def test_TC578_payout_history_lists_earnings_with_a_status(self):
+        if not RiderEarning.objects.filter(rider=self.rider1).exists():
+            order = self._create_ready_order()
+            order.status = 'DELIVERED'
+            order.delivery_partner = self.rider1
+            order.save()
+            RiderEarning.objects.create(
+                rider=self.rider1,
+                order=order,
+                base_fare=Decimal('25.00'),
+                distance_fare=Decimal('15.00'),
+                total=Decimal('40.00'),
+                status='SETTLED'
+            )
         resp = self.client.get('/api/rider/earnings/breakdown/')
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertGreater(len(resp.data), 0)

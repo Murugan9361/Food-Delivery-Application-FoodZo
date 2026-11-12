@@ -23,13 +23,99 @@ class FourRolesFullFlowTests(APITestCase):
         seed_demo_system()
         cls.superadmin = User.objects.get(username='superadmin')
         cls.owner1 = User.objects.get(username='owner1')
-        cls.owner2 = User.objects.get(username='owner2')
         cls.customer = User.objects.get(username='demo')
         cls.rider1 = User.objects.get(username='rider1')
-        cls.rider2 = User.objects.get(username='rider2')
-        cls.rider3 = User.objects.get(username='rider3')
+
+        # Multi-role test fixtures (owner2, rider2, rider3, Wok and Roll)
+        cls.owner2, _ = User.objects.get_or_create(username='owner2', defaults={'email': 'owner2@foodzo.com'})
+        cls.owner2.set_password('owner1234')
+        cls.owner2.save()
+        UserProfile.objects.update_or_create(user=cls.owner2, defaults={'role': 'RESTAURANT_OWNER', 'is_email_verified': True})
+
+        cls.rider2, _ = User.objects.get_or_create(username='rider2', defaults={'email': 'rider2@foodzo.com'})
+        cls.rider2.set_password('rider1234')
+        cls.rider2.save()
+        UserProfile.objects.update_or_create(
+            user=cls.rider2,
+            defaults={'role': 'RIDER', 'is_email_verified': True, 'is_online': True, 'current_lat': Decimal('13.0450'), 'current_lng': Decimal('80.2300'), 'last_location_time': timezone.now()}
+        )
+        RiderProfile.objects.update_or_create(
+            user=cls.rider2,
+            defaults={'approval_status': 'APPROVED', 'availability_status': 'ONLINE_AVAILABLE', 'vehicle_type': 'bike', 'cash_in_hand': Decimal('0.00')}
+        )
+
+        cls.rider3, _ = User.objects.get_or_create(username='rider3', defaults={'email': 'rider3@foodzo.com'})
+        cls.rider3.set_password('rider1234')
+        cls.rider3.save()
+        UserProfile.objects.update_or_create(
+            user=cls.rider3,
+            defaults={'role': 'RIDER', 'is_email_verified': True, 'is_online': True, 'current_lat': Decimal('12.9800'), 'current_lng': Decimal('80.2200'), 'last_location_time': timezone.now()}
+        )
+        RiderProfile.objects.update_or_create(
+            user=cls.rider3,
+            defaults={'approval_status': 'APPROVED', 'availability_status': 'ONLINE_AVAILABLE', 'vehicle_type': 'bike', 'cash_in_hand': Decimal('0.00')}
+        )
+
         cls.spice_garden = Restaurant.objects.get(name='Spice Garden')
-        cls.wok_and_roll = Restaurant.objects.get(name='Wok and Roll')
+        cls.wok_and_roll, _ = Restaurant.objects.update_or_create(
+            name='Wok and Roll',
+            defaults={
+                'owner': cls.owner2,
+                'slug': 'wok-and-roll',
+                'cuisine': 'Chinese',
+                'address': '88, Velachery Bypass Road, Velachery, Chennai',
+                'lat': Decimal('12.9755'),
+                'lng': Decimal('80.2207'),
+                'is_approved': True,
+                'approval_status': 'APPROVED',
+                'is_open': True,
+                'is_accepting_orders': True,
+                'delivery_radius_km': 8,
+                'min_order': Decimal('150.00'),
+                'prep_time_min': 20,
+            }
+        )
+        cat, _ = MenuCategory.objects.get_or_create(restaurant=cls.wok_and_roll, name='Noodles')
+        MenuItem.objects.get_or_create(
+            restaurant=cls.wok_and_roll,
+            name='Hakka Noodles',
+            defaults={
+                'menu_category': cat,
+                'category': 'Noodles',
+                'price': Decimal('180.00'),
+                'is_available': True,
+            }
+        )
+
+        cls.biryani_junction, _ = Restaurant.objects.update_or_create(
+            name='Biryani Junction',
+            defaults={
+                'owner': cls.owner2,
+                'slug': 'biryani-junction',
+                'cuisine': 'Biryani',
+                'address': '45, Usman Road, T. Nagar, Chennai',
+                'lat': Decimal('13.0418'),
+                'lng': Decimal('80.2341'),
+                'is_approved': True,
+                'approval_status': 'APPROVED',
+                'is_open': True,
+                'is_accepting_orders': True,
+                'delivery_radius_km': 8,
+                'min_order': Decimal('150.00'),
+                'prep_time_min': 25,
+            }
+        )
+        cat_bj, _ = MenuCategory.objects.get_or_create(restaurant=cls.biryani_junction, name='Biryani')
+        MenuItem.objects.get_or_create(
+            restaurant=cls.biryani_junction,
+            name='Chicken Dum Biryani',
+            defaults={
+                'menu_category': cat_bj,
+                'category': 'Biryani',
+                'price': Decimal('250.00'),
+                'is_available': True,
+            }
+        )
 
     def setUp(self):
         self.admin_headers = auth_headers(self.superadmin)
