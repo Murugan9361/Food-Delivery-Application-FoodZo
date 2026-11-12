@@ -65,6 +65,8 @@ def complete_order_delivery(order, rider_user=None, is_otp_bypassed=False):
         body=f'Order #{order.id} has been delivered. Enjoy your meal!',
         order=order,
     )
+    from ..notifications.service import notify_customer
+    notify_customer('ORDER_DELIVERED', order)
     if order.restaurant.owner:
         Notification.objects.create(
             user=order.restaurant.owner,
@@ -254,11 +256,13 @@ class DeliveryStatusView(APIView):
 
         # TC281 & TC430: Rider taps Picked up: OUT_FOR_DELIVERY, 4-digit OTP generated
         if new_status == 'OUT_FOR_DELIVERY':
-            generate_and_set_order_otp(order)
+            plain_otp = generate_and_set_order_otp(order)
+            from ..notifications.service import notify_customer
+            notify_customer('DELIVERY_OTP', order, extra={'otp': plain_otp})
             Notification.objects.create(
                 user=order.user,
                 title='Order Out for Delivery! 🛵',
-                body=f'Your order #{order.id} is picked up by {request.user.username}. Share OTP {order.delivery_otp} on arrival.',
+                body=f'Your order #{order.id} is picked up by {request.user.username}. Share OTP on arrival.',
                 order=order,
             )
             order.status = 'OUT_FOR_DELIVERY'

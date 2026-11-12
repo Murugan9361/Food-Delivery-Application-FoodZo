@@ -1,0 +1,1 @@
+{brand}: Sorry, {restaurant} could not take order #{code}. Reason: {reason}. Refund of Rs.{refund} initiated.

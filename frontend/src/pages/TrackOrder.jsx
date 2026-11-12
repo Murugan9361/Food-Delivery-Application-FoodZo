@@ -3,7 +3,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   Clock, Phone, ChevronDown, ChevronUp, MapPin, ShieldAlert,
   XCircle, CheckCircle2, RotateCcw, ArrowLeft, MessageSquare,
-  Star, Send, Bike, Shield
+  Star, Send, Bike, Shield, Smartphone, RefreshCw
 } from 'lucide-react';
 import api from '../api';
 import LiveMap from '../components/LiveMap';
@@ -51,6 +51,48 @@ export default function TrackOrder() {
   const [rateComment, setRateComment] = useState('');
   const [selectedTags, setSelectedTags] = useState([]);
   const [submittingRate, setSubmittingRate] = useState(false);
+
+  // OTP Resend & Cooldown
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [regeneratingOtp, setRegeneratingOtp] = useState(false);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
+
+  const maskPhone = (ph) => {
+    if (!ph) return '+91******10';
+    const s = String(ph).trim();
+    if (s.length >= 10) {
+      const last2 = s.slice(-2);
+      const prefix = s.startsWith('+') ? s.slice(0, 3) : '+91';
+      return `${prefix}******${last2}`;
+    }
+    return '+91******10';
+  };
+
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0 || regeneratingOtp) return;
+    setRegeneratingOtp(true);
+    try {
+      const res = await api.post(`orders/${id}/otp/regenerate/`);
+      setOrder((prev) => ({
+        ...prev,
+        delivery_otp: res.data.delivery_otp,
+        otp_regenerate_count: res.data.otp_regenerate_count,
+      }));
+      setResendCooldown(60);
+      toast.success(res.data.message || 'New verification code sent to your phone and email!');
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to regenerate verification code');
+    } finally {
+      setRegeneratingOtp(false);
+    }
+  };
 
   const handleOpenCall = async () => {
     try {
@@ -385,36 +427,85 @@ export default function TrackOrder() {
                 borderRadius: 'var(--radius-lg)',
                 padding: '1.25rem 1.5rem',
                 display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
+                flexDirection: 'column',
                 gap: 12,
               }}
             >
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 800, color: 'var(--success)', fontSize: '0.95rem' }}>
-                  <CheckCircle2 size={18} />
-                  <span>DELIVERY VERIFICATION OTP</span>
-                </div>
-                <p style={{ margin: '0.25rem 0 0', fontSize: '0.82rem', color: 'var(--muted)' }}>
-                  Share this 4-digit secret PIN with your delivery partner to verify handover.
-                </p>
-              </div>
-
               <div
                 style={{
-                  backgroundColor: 'var(--surface)',
-                  border: '2px solid var(--success)',
-                  padding: '0.5rem 1.25rem',
-                  borderRadius: 'var(--radius-md)',
-                  fontSize: '1.6rem',
-                  fontWeight: 900,
-                  letterSpacing: '6px',
-                  color: 'var(--success)',
-                  fontFamily: 'monospace',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 12,
                 }}
               >
-                {order.delivery_otp}
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 800, color: 'var(--success)', fontSize: '0.95rem' }}>
+                    <CheckCircle2 size={18} />
+                    <span>DELIVERY VERIFICATION OTP</span>
+                  </div>
+                  <p style={{ margin: '0.25rem 0 0', fontSize: '0.82rem', color: 'var(--muted)' }}>
+                    Share this 4-digit secret PIN with your delivery partner to verify handover.
+                  </p>
+                </div>
+
+                <div
+                  style={{
+                    backgroundColor: 'var(--surface)',
+                    border: '2px solid var(--success)',
+                    padding: '0.5rem 1.25rem',
+                    borderRadius: 'var(--radius-md)',
+                    fontSize: '1.6rem',
+                    fontWeight: 900,
+                    letterSpacing: '6px',
+                    color: 'var(--success)',
+                    fontFamily: 'monospace',
+                  }}
+                >
+                  {order.delivery_otp}
+                </div>
+              </div>
+
+              {/* Masked Notification Indicator & Resend Action */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 10,
+                  paddingTop: '0.75rem',
+                  borderTop: '1px solid rgba(27, 166, 114, 0.2)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', color: 'var(--ink)' }}>
+                  <Smartphone size={15} color="var(--success)" />
+                  <span>
+                    Delivery verification code sent to <strong>{maskPhone(order.phone)}</strong> and your email
+                  </span>
+                </div>
+
+                {order.status === 'OUT_FOR_DELIVERY' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      icon={<RefreshCw size={13} className={regeneratingOtp ? 'spin' : ''} />}
+                      onClick={handleResendOtp}
+                      disabled={resendCooldown > 0 || (order.otp_regenerate_count || 0) >= 3 || regeneratingOtp}
+                      style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
+                    >
+                      {resendCooldown > 0
+                        ? `Resend in ${resendCooldown}s`
+                        : regeneratingOtp
+                        ? 'Sending...'
+                        : (order.otp_regenerate_count || 0) >= 3
+                        ? 'Limit Reached'
+                        : `Resend Code (${Math.max(0, 3 - (order.otp_regenerate_count || 0))} left)`}
+                    </Button>
+                  </div>
+                )}
               </div>
             </div>
           )}

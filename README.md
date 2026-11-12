@@ -226,3 +226,68 @@ FoodZo includes an enterprise-grade Order Flow Tracer that audits every hop in t
     python manage.py test food.tests.test_rider_feed
     ```
 
+---
+
+## 📲 Multi-Channel SMS & Email Notifications (Twilio & SMTP)
+
+FoodZo features an enterprise-grade multi-channel notification engine powered by Twilio SMS and SMTP email, covering seven key customer moments:
+1. `ORDER_PLACED` – Immediate order confirmation with total in Rs. and signed short tracking link (`/t/<token>/`).
+2. `ORDER_ACCEPTED` – Kitchen accepted notification with estimated prep time.
+3. `DELIVERY_OTP` – 4-digit secret delivery handover code dispatched when order moves to `OUT_FOR_DELIVERY`.
+4. `DELIVERY_OTP_REISSUED` – Dispatched if customer regenerates the PIN (max 3 times, 60s cooldown) or when rider is reassigned.
+5. `ORDER_DELIVERED` – Handover completion thank-you notice with rating link.
+6. `ORDER_REJECTED` – Polite cancellation notice with reason and refund status.
+7. `ORDER_CANCELLED` – Cancellation notification with instant refund confirmation.
+
+### 1. Environment Configuration (`backend/.env`)
+
+```env
+# SMS Gateway Settings
+SMS_BACKEND=console                 # 'console' for dev/testing, 'twilio' for production live
+SMS_ENABLED=True                    # Master toggle for SMS channel
+SMS_BRAND=FoodZo                    # Brand prefix for SMS templates
+SMS_DEFAULT_COUNTRY=IN              # E.164 normalization country (+91 for India)
+
+# Twilio Credentials (Secrets stay strictly in .env, never in source/commits)
+TWILIO_ACCOUNT_SID=ACxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+TWILIO_AUTH_TOKEN=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+TWILIO_FROM_NUMBER=+1xxxxxxxxxx     # Or TWILIO_MESSAGING_SERVICE_SID=MGxxxx
+TWILIO_STATUS_CALLBACK_URL=https://your-domain.ngrok-free.app/api/webhooks/twilio/status/
+
+# SMTP Email Settings
+EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend   # Or smtp in prod
+DEFAULT_FROM_EMAIL=no-reply@foodzo.com
+```
+
+### 2. Twilio Status Webhook & ngrok Testing
+
+Twilio notifies the server of SMS transitions (`queued` ➔ `sent` ➔ `delivered` or `failed`) via an unauthenticated, CSRF-exempt endpoint with strict HMAC `RequestValidator` verification and 120/min throttling:
+
+```powershell
+# Expose backend port 8000
+ngrok http 8000
+
+# Set TWILIO_STATUS_CALLBACK_URL in backend/.env:
+TWILIO_STATUS_CALLBACK_URL=https://<your-ngrok-subdomain>.ngrok-free.app/api/webhooks/twilio/status/
+```
+
+### 3. Twilio Trial Account Note (Error 21608)
+
+> **Important:** On Twilio Trial accounts, outbound SMS messages can **only be sent to pre-verified caller IDs**. If an SMS is dispatched to an unverified number, Twilio returns API Error `21608` (*"The number is unverified"*). FoodZo automatically captures this error code and presents actionable troubleshooting hints in the Super Admin **Notification & SMS Audit Logs** table.
+
+### 4. Indian Carrier DLT Registration
+
+For commercial delivery in India:
+- Messages must use GSM-7 encoding (160 characters per segment). FoodZo uses `"Rs."` rather than the Unicode `"₹"` symbol to avoid 70-character UCS-2 segmentation.
+- Entity & Header IDs and template IDs can be specified in `SMS_TEMPLATE_IDS` in `backend/config/settings.py`.
+
+### 5. Automated Notification Test Suite
+
+Run the full suite of 37 comprehensive backend notification tests (TC921–TC958 + E2E-N1..N6):
+
+```powershell
+cd backend
+python manage.py test food.tests.test_twilio_sms_notifications
+```
+
+

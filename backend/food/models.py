@@ -86,6 +86,7 @@ class UserProfile(models.Model):
     email_otp_locked_until = models.DateTimeField(null=True, blank=True)
     email_otp_last_sent_at = models.DateTimeField(null=True, blank=True)
     email_notifications_enabled = models.BooleanField(default=True)
+    sms_notifications_enabled = models.BooleanField(default=True)
 
     # Extended registration fields
     date_of_birth = models.DateField(null=True, blank=True)
@@ -1042,6 +1043,8 @@ class EmailLog(models.Model):
     ]
     to_email = models.EmailField(db_index=True)
     template = models.CharField(max_length=100, db_index=True)
+    event = models.CharField(max_length=50, blank=True, db_index=True)
+    channel = models.CharField(max_length=20, default='EMAIL', db_index=True)
     subject = models.CharField(max_length=255)
     body_text = models.TextField(blank=True)
     body_html = models.TextField(blank=True)
@@ -1054,9 +1057,65 @@ class EmailLog(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['related_order', 'event', 'channel'],
+                condition=models.Q(related_order__isnull=False) & ~models.Q(event=''),
+                name='unique_order_event_email'
+            )
+        ]
 
     def __str__(self):
         return f"{self.template} -> {self.to_email} ({self.status})"
+
+
+class SmsLog(models.Model):
+    STATUS_CHOICES = [
+        ('QUEUED', 'Queued'),
+        ('SENT', 'Sent'),
+        ('DELIVERED', 'Delivered'),
+        ('UNDELIVERED', 'Undelivered'),
+        ('FAILED', 'Failed'),
+    ]
+    order = models.ForeignKey(Order, on_delete=models.SET_NULL, null=True, blank=True, related_name='sms_logs')
+    event = models.CharField(max_length=50, db_index=True)
+    to_phone = models.CharField(max_length=30, db_index=True)  # Masked e.g. +91******10
+    raw_phone_e164 = models.CharField(max_length=30, blank=True)
+    provider_sid = models.CharField(max_length=100, blank=True, db_index=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='QUEUED', db_index=True)
+    error_code = models.CharField(max_length=50, blank=True)
+    error_message = models.TextField(blank=True)
+    attempts = models.IntegerField(default=0)
+    body_masked = models.TextField()
+    segments = models.IntegerField(default=1)
+    channel = models.CharField(max_length=20, default='SMS', db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['order', 'event', 'channel'],
+                condition=models.Q(order__isnull=False),
+                name='unique_order_event_sms'
+            )
+        ]
+
+    def __str__(self):
+        return f"SMS [{self.event}] -> {self.to_phone} ({self.status})"
+
+
+class SmsTemplate(models.Model):
+    event = models.CharField(max_length=50, unique=True, db_index=True)
+    template_text = models.TextField()
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.event}: {self.template_text[:40]}"
 
 
 class Banner(SoftDeleteModel):

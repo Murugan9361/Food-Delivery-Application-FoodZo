@@ -1,0 +1,1 @@
+{brand}: New delivery code for order #{code}: {otp}. The old code no longer works. Share only with your rider.

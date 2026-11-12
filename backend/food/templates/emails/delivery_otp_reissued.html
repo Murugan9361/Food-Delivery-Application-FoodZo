@@ -1,0 +1,17 @@
+{% extends "emails/base_email.html" %}
+
+{% block content %}
+<h2 style="color: #0B2A5B; margin-top: 0;">🔐 New Delivery Code Issued</h2>
+<p>Hello <strong>{{ user.username }}</strong>,</p>
+<p>A new delivery code has been generated for your order <strong>#{{ order.id }}</strong>. Your previous code has been invalidated and will no longer work.</p>
+
+<div style="background-color: #f0f7ff; border: 2px dashed #0B2A5B; border-radius: 8px; padding: 18px; text-align: center; margin: 20px 0;">
+  <div style="font-size: 13px; font-weight: 700; color: #0B2A5B; text-transform: uppercase; letter-spacing: 1px;">New Delivery Code</div>
+  <div class="otp-badge" style="margin: 10px 0;">{{ delivery_otp }}</div>
+  <div style="font-size: 13px; color: #475569;">Share this code with your rider <strong>only</strong> after receiving your package.</div>
+</div>
+
+<p style="text-align: center; margin-top: 24px;">
+  <a href="{{ site_url }}/track/{{ order.id }}" class="btn">View Live Tracking</a>
+</p>
+{% endblock %}

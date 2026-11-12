@@ -2,8 +2,25 @@ import os
 import sys
 from pathlib import Path
 from datetime import timedelta
+import json
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Load .env file into os.environ if present
+env_file = BASE_DIR / '.env'
+if env_file.exists():
+    try:
+        with open(env_file, 'r', encoding='utf-8') as _f:
+            for _line in _f:
+                _line = _line.strip()
+                if _line and not _line.startswith('#') and '=' in _line:
+                    _k, _v = _line.split('=', 1)
+                    _k = _k.strip()
+                    _v = _v.strip().strip("'\"")
+                    if _k not in os.environ:
+                        os.environ[_k] = _v
+    except Exception:
+        pass
 SECRET_KEY = 'django-insecure-food-delivery-secret-key-change-in-production'
 DEBUG = True
 ALLOWED_HOSTS = ['*']
@@ -104,6 +121,8 @@ REST_FRAMEWORK = {
         'availability_check': '60/min',
         'admin_write': '60/min',
         'test_email': '5/hour',
+        'test_sms': '3/hour',
+        'twilio_webhook': '120/min',
     },
 }
 
@@ -143,4 +162,63 @@ SITE_URL = os.environ.get('SITE_URL', 'http://localhost:5173')
 if not DEBUG and not IS_TESTING and 'smtp' in EMAIL_BACKEND.lower():
     if not EMAIL_HOST or not EMAIL_HOST_USER or not EMAIL_HOST_PASSWORD:
         print("[WARNING] SMTP email is enabled but EMAIL_HOST or credentials are empty. Outgoing emails will fail.")
+
+# =====================================================
+# TWILIO SMS CONFIGURATION
+# =====================================================
+SMS_BACKEND = os.environ.get(
+    'SMS_BACKEND',
+    'console' if (DEBUG or IS_TESTING) else 'twilio'
+)
+SMS_ENABLED = os.environ.get('SMS_ENABLED', 'True').lower() in ('true', '1', 't')
+TWILIO_ACCOUNT_SID = os.environ.get('TWILIO_ACCOUNT_SID', '')
+TWILIO_AUTH_TOKEN = os.environ.get('TWILIO_AUTH_TOKEN', '')
+TWILIO_MESSAGING_SERVICE_SID = os.environ.get('TWILIO_MESSAGING_SERVICE_SID', '')
+TWILIO_FROM_NUMBER = os.environ.get('TWILIO_FROM_NUMBER', '')
+TWILIO_STATUS_CALLBACK_URL = os.environ.get('TWILIO_STATUS_CALLBACK_URL', '')
+SMS_DEFAULT_COUNTRY = os.environ.get('SMS_DEFAULT_COUNTRY', 'IN')
+SMS_BRAND = os.environ.get('SMS_BRAND', 'FoodZo')
+
+try:
+    SMS_TEMPLATE_IDS = json.loads(os.environ.get('SMS_TEMPLATE_IDS', '{}'))
+except Exception:
+    SMS_TEMPLATE_IDS = {}
+
+
+def mask_twilio_sid(sid: str) -> str:
+    """Mask Twilio Account SID as AC********abcd."""
+    if not sid:
+        return ""
+    sid = str(sid).strip()
+    if len(sid) <= 6:
+        return sid[:2] + "****"
+    return sid[:2] + "********" + sid[-4:]
+
+
+def mask_phone_number(phone: str) -> str:
+    """Mask phone number as +91******10."""
+    if not phone:
+        return ""
+    p = str(phone).strip()
+    if len(p) <= 4:
+        return "****"
+    if p.startswith('+91') and len(p) >= 7:
+        return "+91******" + p[-2:]
+    return p[:3] + "******" + p[-2:]
+
+
+# Startup validation for Twilio SMS
+if not DEBUG and not IS_TESTING and SMS_BACKEND.lower() == 'twilio' and SMS_ENABLED:
+    missing_fields = []
+    if not TWILIO_ACCOUNT_SID:
+        missing_fields.append('TWILIO_ACCOUNT_SID')
+    if not TWILIO_AUTH_TOKEN:
+        missing_fields.append('TWILIO_AUTH_TOKEN')
+    if not TWILIO_MESSAGING_SERVICE_SID and not TWILIO_FROM_NUMBER:
+        missing_fields.append('TWILIO_MESSAGING_SERVICE_SID or TWILIO_FROM_NUMBER')
+    if not TWILIO_STATUS_CALLBACK_URL:
+        missing_fields.append('TWILIO_STATUS_CALLBACK_URL')
+    if missing_fields:
+        print(f"[WARNING] Twilio SMS backend is selected but required configuration is missing ({', '.join(missing_fields)}). Outgoing SMS will fail.")
+
 

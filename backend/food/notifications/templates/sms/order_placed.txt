@@ -1,0 +1,1 @@
+{brand}: Order #{code} placed at {restaurant}. Total Rs.{total}. Track: {short_link}

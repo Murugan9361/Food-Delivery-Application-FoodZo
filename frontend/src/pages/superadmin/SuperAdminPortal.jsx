@@ -10,6 +10,7 @@ import Orders from './Orders';
 import Customers from './Customers';
 import Alerts from './Alerts';
 import AuditLog from './AuditLog';
+import NotificationLogs from './NotificationLogs';
 import Settings from './Settings';
 
 export default function SuperAdminPortal() {
@@ -25,6 +26,7 @@ export default function SuperAdminPortal() {
         <Route path="customers" element={<Customers />} />
         <Route path="alerts" element={<Alerts />} />
         <Route path="audit" element={<AuditLog />} />
+        <Route path="notifications" element={<NotificationLogs />} />
         <Route path="settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/superadmin" replace />} />
       </Routes>

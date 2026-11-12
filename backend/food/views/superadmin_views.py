@@ -1250,7 +1250,9 @@ class SuperAdminOrderReassignView(APIView):
             # If already picked up, issue new delivery OTP
             if o.status == 'OUT_FOR_DELIVERY':
                 from ..otp_utils import generate_and_set_order_otp
-                generate_and_set_order_otp(o)
+                new_otp = generate_and_set_order_otp(o)
+                from ..notifications.service import notify_customer
+                notify_customer('DELIVERY_OTP_REISSUED', o, extra={'otp': new_otp})
 
             o.save()
 

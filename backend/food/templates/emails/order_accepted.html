@@ -1,0 +1,17 @@
+{% extends "emails/base_email.html" %}
+
+{% block content %}
+<h2 style="color: #0B2A5B; margin-top: 0;">Order Accepted! 🍳</h2>
+<p>Hello <strong>{{ user.username }}</strong>,</p>
+<p>The kitchen at <strong>{{ order.restaurant.name }}</strong> has accepted your order <strong>#{{ order.id }}</strong> and started cooking.</p>
+
+<div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 16px; margin: 16px 0; text-align: center;">
+  <div style="font-size: 13px; font-weight: 700; color: #166534; text-transform: uppercase;">Estimated Kitchen Prep Time</div>
+  <div style="font-size: 24px; font-weight: 800; color: #15803d; margin: 6px 0;">~{{ prep|default:order.prep_time_min|default:20 }} mins</div>
+  <div style="font-size: 13px; color: #475569;">We are currently broadcasting your order to nearby delivery captains.</div>
+</div>
+
+<p style="text-align: center; margin-top: 24px;">
+  <a href="{{ site_url }}/track/{{ order.id }}" class="btn">Track Live Status</a>
+</p>
+{% endblock %}

@@ -20,6 +20,7 @@ const navItems = [
   { to: '/superadmin/customers', label: 'Customers', icon: Users },
   { to: '/superadmin/alerts', label: 'Alerts', icon: AlertTriangle, badgeKey: 'alerts' },
   { to: '/superadmin/audit', label: 'Audit Log', icon: ShieldCheck },
+  { to: '/superadmin/notifications', label: 'Notifications', icon: Bell },
   { to: '/superadmin/settings', label: 'Settings', icon: Settings },
 ];
 

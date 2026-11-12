@@ -13,7 +13,8 @@ from food.views.customer_views import (
     OrderCreateView, OrderListView, OrderDetailView, OrderCancelView,
     OrderReorderView, OrderReviewView, CustomerLocationView, ProfileView,
     WalletView, NotificationListView, CollectionListView, SupportTicketView,
-    OrderOTPRegenerateView, OrderRateRiderView, CustomerOrderMessagesView, CustomerCallProxyView
+    OrderOTPRegenerateView, OrderRateRiderView, CustomerOrderMessagesView, CustomerCallProxyView,
+    TrackingLinkResolveView
 )
 from food.views.rider_views import (
     RiderProfileView, RiderOnboardingDocumentsView, RiderStatusView,
@@ -91,6 +92,17 @@ from food.views.rider_board_views import (
     SuperAdminOrderRidersView, OwnerOrderRidersView,
     SuperAdminOrderDispatchView, OwnerOrderDispatchView,
     SuperAdminRiderPhoneRevealView, SuperAdminNotifyAllRidersView
+)
+from food.views.webhook_views import TwilioStatusWebhookView
+from food.views.superadmin_notification_views import (
+    SuperAdminSmsStatusView,
+    SuperAdminSendTestSmsView,
+    SuperAdminNotificationLogsView,
+    SuperAdminNotificationLogsExportView,
+    SuperAdminNotificationResendView,
+    SuperAdminOrderNotificationsView,
+    SuperAdminSmsTemplateListView,
+    SuperAdminSmsTemplateDetailView,
 )
 
 urlpatterns = [
@@ -272,6 +284,7 @@ urlpatterns = [
     path('superadmin/orders/<int:pk>/', SuperAdminOrderDetailView.as_view(), name='superadmin-order-detail'),
     path('superadmin/orders/<int:pk>/trace/', SuperAdminOrderTraceView.as_view(), name='superadmin-order-trace'),
     path('superadmin/orders/<int:pk>/reassign-rider/', SuperAdminOrderReassignView.as_view(), name='superadmin-order-reassign'),
+    path('superadmin/orders/<int:pk>/reassign/', SuperAdminOrderReassignView.as_view(), name='superadmin-order-reassign-alias'),
     path('superadmin/orders/<int:pk>/cancel/', SuperAdminOrderCancelView.as_view(), name='superadmin-order-cancel'),
     path('superadmin/orders/<int:pk>/force-status/', SuperAdminOrderForceStatusView.as_view(), name='superadmin-order-force-status'),
     path('superadmin/orders/<int:pk>/force-complete/', SuperAdminOrderForceCompleteView.as_view(), name='superadmin-order-force-complete'),
@@ -356,4 +369,30 @@ urlpatterns = [
 
     # Customer Wallet Adjustment
     path('superadmin/customers/<int:pk>/wallet/', SuperAdminCustomerWalletAdjustView.as_view(), name='superadmin-customer-wallet-adjust'),
+
+    # =====================================================
+    # TWILIO SMS & NOTIFICATION ENDPOINTS
+    # =====================================================
+    # Webhooks
+    path('webhooks/twilio/status/', TwilioStatusWebhookView.as_view(), name='twilio-status-webhook'),
+
+    # Public Signed Tracking Link
+    path('t/<str:token>/', TrackingLinkResolveView.as_view(), name='tracking-link-resolve'),
+
+    # Superadmin SMS Status & Test
+    path('superadmin/sms/status/', SuperAdminSmsStatusView.as_view(), name='superadmin-sms-status'),
+    path('superadmin/sms/send-test/', SuperAdminSendTestSmsView.as_view(), name='superadmin-sms-send-test'),
+
+    # Superadmin Unified Notification Logs
+    path('superadmin/notifications/logs/', SuperAdminNotificationLogsView.as_view(), name='superadmin-notification-logs'),
+    path('superadmin/notifications/logs/export/', SuperAdminNotificationLogsExportView.as_view(), name='superadmin-notification-logs-export'),
+    path('superadmin/notifications/logs/<str:channel>/<int:log_id>/resend/', SuperAdminNotificationResendView.as_view(), name='superadmin-notification-resend'),
+
+    # Superadmin Order Notifications Tab
+    path('superadmin/orders/<int:pk>/notifications/', SuperAdminOrderNotificationsView.as_view(), name='superadmin-order-notifications'),
+
+    # Superadmin SMS Templates
+    path('superadmin/sms/templates/', SuperAdminSmsTemplateListView.as_view(), name='superadmin-sms-templates'),
+    path('superadmin/sms/templates/<str:event>/', SuperAdminSmsTemplateDetailView.as_view(), name='superadmin-sms-template-detail'),
+    path('superadmin/sms/templates/<str:event>/restore/', SuperAdminSmsTemplateDetailView.as_view(), name='superadmin-sms-template-restore'),
 ]

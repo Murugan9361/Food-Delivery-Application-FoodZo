@@ -449,6 +449,8 @@ class OwnerOrderAcceptView(APIView):
             body=f'Your order #{order.id} has been accepted by {r.name}. Estimated prep time: {prep_time} mins.',
             order=order,
         )
+        from ..notifications.service import notify_customer
+        notify_customer('ORDER_ACCEPTED', order, extra={'prep': prep_time})
         # Owner confirmation notification
         Notification.objects.create(
             user=request.user,
@@ -517,6 +519,8 @@ class OwnerOrderRejectView(APIView):
             body=f'Your order #{order.id} was rejected by {r.name}. Reason: {reason}. Full refund processed.',
             order=order,
         )
+        from ..notifications.service import notify_customer
+        notify_customer('ORDER_REJECTED', order, extra={'reason': reason, 'refund': order.total})
         return Response({'status': 'REJECTED', 'payment_status': order.payment_status})
 
 

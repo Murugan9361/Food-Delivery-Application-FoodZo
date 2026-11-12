@@ -1,0 +1,20 @@
+{% extends "emails/base_email.html" %}
+
+{% block content %}
+<h2 style="color: #991b1b; margin-top: 0;">Order Update: Order Unfulfilled</h2>
+<p>Hello <strong>{{ user.username }}</strong>,</p>
+<p>We regret to inform you that <strong>{{ order.restaurant.name }}</strong> was unable to accept your order <strong>#{{ order.id }}</strong>.</p>
+
+<div style="background-color: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 16px; margin: 16px 0;">
+  <div><strong>Reason:</strong> {{ reason|default:"Kitchen at capacity / item unavailable" }}</div>
+  {% if refund %}
+    <div style="margin-top: 8px; color: #166534; font-weight: 700;">
+      Refund of ₹{{ refund }} has been credited back to your FoodZo wallet / payment source.
+    </div>
+  {% endif %}
+</div>
+
+<p style="text-align: center; margin-top: 24px;">
+  <a href="{{ site_url }}" class="btn">Browse Other Restaurants</a>
+</p>
+{% endblock %}

@@ -820,16 +820,9 @@ class OrderCreateView(APIView):
                 order=order,
             )
 
-            # Send order confirmation email
-            if request.user.email:
-                send_email_async(
-                    to_email=request.user.email,
-                    template_name='order_placed',
-                    subject=f'Order Confirmed! FoodZo #{order.id}',
-                    context={'user': request.user, 'order': order},
-                    user=request.user,
-                    order=order,
-                )
+            # Send notifications (SMS + Email)
+            from ..notifications.service import notify_customer
+            notify_customer('ORDER_PLACED', order)
 
         full_order = Order.objects.select_related(
             'restaurant', 'delivery_partner'
@@ -915,6 +908,9 @@ class OrderCancelView(APIView):
             body=f'Order #{order.id} has been cancelled.',
             order=order
         )
+
+        from ..notifications.service import notify_customer
+        notify_customer('ORDER_CANCELLED', order, extra={'reason': 'Customer cancelled', 'refund': order.total})
 
         return Response({'status': 'CANCELLED', 'message': 'Order successfully cancelled.'})
 
@@ -1196,6 +1192,8 @@ class ProfileView(APIView):
         full_name = request.data.get('full_name')
         phone = request.data.get('phone')
         avatar_url = request.data.get('avatar_url')
+        sms_notif = request.data.get('sms_notifications_enabled')
+        email_notif = request.data.get('email_notifications_enabled')
 
         if full_name is not None:
             profile.full_name = full_name
@@ -1203,6 +1201,16 @@ class ProfileView(APIView):
             profile.phone = phone
         if avatar_url is not None:
             profile.avatar_url = avatar_url
+        if sms_notif is not None:
+            if isinstance(sms_notif, str):
+                profile.sms_notifications_enabled = sms_notif.lower() in ['true', '1']
+            else:
+                profile.sms_notifications_enabled = bool(sms_notif)
+        if email_notif is not None:
+            if isinstance(email_notif, str):
+                profile.email_notifications_enabled = email_notif.lower() in ['true', '1']
+            else:
+                profile.email_notifications_enabled = bool(email_notif)
 
         profile.save()
         return Response(UserProfileSerializer(profile).data)
@@ -1321,10 +1329,30 @@ class OrderOTPRegenerateView(APIView):
         order.otp_regenerate_count += 1
         order.save(update_fields=['otp_regenerate_count'])
 
+        from ..notifications.service import notify_customer
+        notify_customer('DELIVERY_OTP_REISSUED', order, extra={'otp': new_otp})
+
         return Response({
             'delivery_otp': new_otp,
             'otp_regenerate_count': order.otp_regenerate_count,
             'remaining_regenerations': max(0, 3 - order.otp_regenerate_count),
             'message': 'New delivery OTP generated successfully. Share with your delivery rider upon arrival.'
         })
+
+
+class TrackingLinkResolveView(APIView):
+    """GET /api/tracking-link/<token>/ - Resolves signed short tracking link to order ID."""
+    permission_classes = [AllowAny]
+
+    def get(self, request, token):
+        from ..notifications.security import verify_signed_tracking_token
+        order_id = verify_signed_tracking_token(token)
+        if not order_id:
+            return Response({'detail': 'Invalid or expired tracking link.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({
+            'order_id': order_id,
+            'redirect_url': f'/track/{order_id}',
+            'status': 'VALID',
+        })
+
 

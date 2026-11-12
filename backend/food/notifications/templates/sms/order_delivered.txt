@@ -1,0 +1,1 @@
+{brand}: Order #{code} delivered. Thank you! Rate your order: {short_link}

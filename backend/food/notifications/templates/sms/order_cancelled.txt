@@ -1,0 +1,1 @@
+{brand}: Order #{code} cancelled. Reason: {reason}. Refund of Rs.{refund} initiated.

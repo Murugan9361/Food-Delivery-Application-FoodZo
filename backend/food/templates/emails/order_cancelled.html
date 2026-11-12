@@ -1,0 +1,20 @@
+{% extends "emails/base_email.html" %}
+
+{% block content %}
+<h2 style="color: #991b1b; margin-top: 0;">Order Cancelled</h2>
+<p>Hello <strong>{{ user.username }}</strong>,</p>
+<p>Your order <strong>#{{ order.id }}</strong> with <strong>{{ order.restaurant.name }}</strong> has been cancelled.</p>
+
+<div style="background-color: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 16px; margin: 16px 0;">
+  <div><strong>Reason:</strong> {{ reason|default:"Order cancelled" }}</div>
+  {% if refund %}
+    <div style="margin-top: 8px; color: #166534; font-weight: 700;">
+      Refund of ₹{{ refund }} has been processed.
+    </div>
+  {% endif %}
+</div>
+
+<p style="text-align: center; margin-top: 24px;">
+  <a href="{{ site_url }}" class="btn">Explore Restaurants</a>
+</p>
+{% endblock %}

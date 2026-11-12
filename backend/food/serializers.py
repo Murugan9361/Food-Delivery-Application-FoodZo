@@ -243,7 +243,11 @@ class UserProfileSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = UserProfile
-        fields = ['username', 'email', 'role', 'phone', 'full_name', 'avatar_url', 'is_online', 'referral_code']
+        fields = [
+            'username', 'email', 'role', 'phone', 'full_name',
+            'avatar_url', 'is_online', 'referral_code',
+            'sms_notifications_enabled', 'email_notifications_enabled'
+        ]
 
 
 class ItemVariantSerializer(serializers.ModelSerializer):

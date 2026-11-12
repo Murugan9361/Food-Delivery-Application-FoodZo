@@ -1,0 +1,1 @@
+{brand}: Your delivery code for order #{code} is {otp}. Share it with your rider only on delivery. Valid 2 hrs.

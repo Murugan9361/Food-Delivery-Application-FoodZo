@@ -734,21 +734,9 @@ class RiderPickedUpView(APIView):
         plain_delivery_otp = generate_and_set_order_otp(order)
         order.save()
 
-        # Email customer with OTP
-        if order.user and order.user.email:
-            send_email_async(
-                to_email=order.user.email,
-                template_name='out_for_delivery',
-                subject=f'Your FoodZo Order #{order.id} is Out for Delivery! 🛵',
-                context={
-                    'user': order.user,
-                    'order': order,
-                    'delivery_otp': plain_delivery_otp,
-                },
-                user=order.user,
-                is_security=True,
-                order=order,
-            )
+        # Customer notification (SMS + Email) with OTP
+        from ..notifications.service import notify_customer
+        notify_customer('DELIVERY_OTP', order, extra={'otp': plain_delivery_otp})
 
         RiderOrderStep.objects.create(
             order=order,
@@ -963,15 +951,8 @@ class RiderDeliverView(APIView):
             order=order
         )
 
-        if order.user and order.user.email:
-            send_email_async(
-                to_email=order.user.email,
-                template_name='order_delivered',
-                subject=f'Your FoodZo Order #{order.id} has been Delivered! 🍽️',
-                context={'user': order.user, 'order': order},
-                user=order.user,
-                order=order,
-            )
+        from ..notifications.service import notify_customer
+        notify_customer('ORDER_DELIVERED', order)
 
         return Response({
             'status': 'DELIVERED',

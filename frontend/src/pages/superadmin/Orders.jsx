@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import {
   ShoppingBag, Search, Filter, RefreshCw, UserCheck, AlertTriangle,
-  X, Check, Clock, MapPin, Bike, Phone, Eye, ShieldAlert, ArrowRight
+  X, Check, Clock, MapPin, Bike, Phone, Eye, ShieldAlert, ArrowRight,
+  Bell, Mail, Smartphone
 } from 'lucide-react';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
@@ -20,6 +21,7 @@ export default function Orders() {
   // Order Details Modal
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [orderTimeline, setOrderTimeline] = useState([]);
+  const [orderNotifications, setOrderNotifications] = useState({ sms_logs: [], email_logs: [] });
 
   // Trace Flow State
   const [traceModalOpen, setTraceModalOpen] = useState(false);
@@ -77,6 +79,13 @@ export default function Orders() {
       setOrderTimeline(res.data.timeline || res.data.events || []);
     } catch {
       setOrderTimeline([]);
+    }
+
+    try {
+      const notifRes = await api.get(`superadmin/orders/${order.id}/notifications/`);
+      setOrderNotifications(notifRes.data || { sms_logs: [], email_logs: [] });
+    } catch {
+      setOrderNotifications({ sms_logs: [], email_logs: [] });
     }
   };
 
@@ -337,6 +346,45 @@ export default function Orders() {
                       <span style={{ fontWeight: 700 }}>{ev.status}</span>
                       <span style={{ color: 'var(--muted)', fontSize: '0.72rem', marginLeft: 'auto' }}>
                         {new Date(ev.created_at || ev.timestamp).toLocaleTimeString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Notifications Sent (SMS & Email) */}
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: '0.5rem' }}>
+                <Bell size={14} color="var(--primary)" />
+                <h4 style={{ fontSize: '0.85rem', fontWeight: 800, margin: 0 }}>Dispatched Notifications:</h4>
+              </div>
+
+              {(!orderNotifications?.sms_logs?.length && !orderNotifications?.email_logs?.length) ? (
+                <p style={{ color: 'var(--muted)', fontSize: '0.8rem', margin: 0 }}>No notification dispatches recorded.</p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', maxHeight: 150, overflowY: 'auto' }}>
+                  {orderNotifications?.sms_logs?.map((s) => (
+                    <div key={`sms-${s.id}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.35rem 0.6rem', backgroundColor: 'var(--bg)', borderRadius: 'var(--radius-sm)', fontSize: '0.78rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Smartphone size={13} color="var(--success)" />
+                        <span style={{ fontWeight: 700 }}>SMS: {s.event}</span>
+                        <span style={{ color: 'var(--muted)', fontFamily: 'monospace', fontSize: '0.75rem' }}>{s.to_phone}</span>
+                      </div>
+                      <span style={{ fontSize: '0.7rem', padding: '1px 5px', borderRadius: 4, fontWeight: 700, backgroundColor: s.status === 'DELIVERED' ? 'rgba(27,166,114,0.15)' : s.status === 'FAILED' ? 'rgba(225,29,72,0.15)' : 'rgba(59,130,246,0.15)', color: s.status === 'DELIVERED' ? 'var(--success)' : s.status === 'FAILED' ? '#E11D48' : '#2563EB' }}>
+                        {s.status}
+                      </span>
+                    </div>
+                  ))}
+                  {orderNotifications?.email_logs?.map((e) => (
+                    <div key={`em-${e.id}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.35rem 0.6rem', backgroundColor: 'var(--bg)', borderRadius: 'var(--radius-sm)', fontSize: '0.78rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Mail size={13} color="#2563EB" />
+                        <span style={{ fontWeight: 700 }}>Email: {e.event || e.subject}</span>
+                        <span style={{ color: 'var(--muted)', fontFamily: 'monospace', fontSize: '0.75rem' }}>{e.recipient_email}</span>
+                      </div>
+                      <span style={{ fontSize: '0.7rem', padding: '1px 5px', borderRadius: 4, fontWeight: 700, backgroundColor: e.status === 'SENT' || e.status === 'DELIVERED' ? 'rgba(27,166,114,0.15)' : 'rgba(225,29,72,0.15)', color: e.status === 'SENT' || e.status === 'DELIVERED' ? 'var(--success)' : '#E11D48' }}>
+                        {e.status}
                       </span>
                     </div>
                   ))}

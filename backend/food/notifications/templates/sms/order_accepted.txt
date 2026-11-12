@@ -1,0 +1,1 @@
+{brand}: {restaurant} accepted order #{code}. Ready in about {prep} min. We are finding your rider.
