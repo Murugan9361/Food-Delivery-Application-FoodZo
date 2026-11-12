@@ -24,7 +24,7 @@ def mask_sensitive_content(text: str) -> str:
     return text
 
 
-def _deliver_email_log(log_id: int):
+def _deliver_email_log(log_id: int, raw_html: str = None, raw_text: str = None):
     """Worker function to perform actual SMTP dispatch with retry logic."""
     try:
         email_log = EmailLog.objects.get(id=log_id)
@@ -35,14 +35,18 @@ def _deliver_email_log(log_id: int):
     email_log.save(update_fields=['attempts'])
 
     from_email = settings.DEFAULT_FROM_EMAIL or 'FoodZo <noreply@foodzo.com>'
+    # Use unmasked content for the actual recipient's email message!
+    body_html_to_send = raw_html or email_log.body_html
+    body_text_to_send = raw_text or email_log.body_text or strip_tags(body_html_to_send)
+
     msg = EmailMultiAlternatives(
         subject=email_log.subject,
-        body=email_log.body_text or strip_tags(email_log.body_html),
+        body=body_text_to_send,
         from_email=from_email,
         to=[email_log.to_email],
     )
-    if email_log.body_html:
-        msg.attach_alternative(email_log.body_html, "text/html")
+    if body_html_to_send:
+        msg.attach_alternative(body_html_to_send, "text/html")
 
     try:
         msg.send(fail_silently=False)
@@ -113,9 +117,9 @@ def send_email_async(
         related_order=order,
     )
 
-    # 3. Schedule delivery
+    # 3. Schedule delivery with unmasked HTML & text for the recipient
     def _dispatch():
-        _deliver_email_log(email_log.id)
+        _deliver_email_log(email_log.id, raw_html=body_html, raw_text=body_text)
 
     # If running unit tests or locmem backend or explicitly sync, dispatch immediately
     if sync or getattr(settings, 'IS_TESTING', False) or 'locmem' in getattr(settings, 'EMAIL_BACKEND', ''):
