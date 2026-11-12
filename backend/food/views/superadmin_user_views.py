@@ -671,6 +671,19 @@ class SuperAdminUserDetailView(APIView):
         u.save()
 
         log_admin_action(request, 'USER_SOFT_DELETE', 'User', u.id, {'is_deleted': False}, {'is_deleted': True}, reason)
+
+        from food.identifier_service import get_identifier_retention_days, user_has_history, anonymize_user
+        retention_days = get_identifier_retention_days()
+        if retention_days <= 0:
+            if not user_has_history(u):
+                username_cached = u.username
+                u.delete()
+                log_admin_action(request, 'USER_HARD_DELETE', 'User', pk, {}, {}, reason)
+                return Response({'detail': f'User {username_cached} permanently deleted and identifiers released.', 'is_deleted': True})
+            else:
+                anonymize_user(u, reason=f'Released immediately upon delete (retention=0): {reason}', actor=request.user)
+                return Response({'detail': f'User {u.username} deleted and identifiers released.', 'is_deleted': True})
+
         return Response({'detail': f'User {u.username} has been soft-deleted and moved to Trash.', 'is_deleted': True})
 
 

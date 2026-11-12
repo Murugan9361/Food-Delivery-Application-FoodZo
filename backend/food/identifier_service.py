@@ -240,9 +240,12 @@ def check_identifier_conflicts(
         is_deleted = bool(prof and prof.is_deleted)
         deleted_at = prof.deleted_at if prof else None
 
-        # Lazy release check: if retention expired, anonymize now!
+        # Lazy release check: if retention expired, release now!
         if is_deleted and is_retention_expired(deleted_at, retention_days):
-            anonymize_user(u, reason='Lazy release on identifier collision', actor=request.user if request and request.user.is_authenticated else None)
+            if not user_has_history(u):
+                u.delete()
+            else:
+                anonymize_user(u, reason='Lazy release on identifier collision', actor=request.user if request and request.user.is_authenticated else None)
             return  # Conflict resolved by lazy release!
 
         # Record conflict
