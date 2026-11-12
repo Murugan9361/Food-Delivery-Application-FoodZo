@@ -9,6 +9,7 @@ import { useCart } from '../context/CartContext';
 import AddressPicker from '../components/AddressPicker';
 import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
+import RazorpayQrModal from '../components/RazorpayQrModal';
 import toast from 'react-hot-toast';
 
 export default function Checkout() {
@@ -40,6 +41,7 @@ export default function Checkout() {
 
   // Payment method
   const [paymentMethod, setPaymentMethod] = useState('COD');
+  const [razorpayModalOpen, setRazorpayModalOpen] = useState(false);
 
   // Fetch user addresses & wallet
   const loadAddresses = useCallback(async () => {
@@ -90,6 +92,40 @@ export default function Checkout() {
     }
   };
 
+  const executePlaceOrder = async () => {
+    setLoading(true);
+    try {
+      const payload = {
+        restaurant: cart.restaurantId,
+        address_id: selectedAddressId,
+        phone,
+        coupon_code: couponCode,
+        tip,
+        payment_method: paymentMethod,
+        instructions,
+        scheduled_for: deliveryTiming === 'SCHEDULE' ? new Date(scheduleTime).toISOString() : null,
+        items: cart.items.map((i) => ({
+          menu_item: i.id,
+          quantity: i.qty,
+          variant_name: i.variant_name || '',
+          addons: i.addons || [],
+        })),
+      };
+
+      const res = await api.post('orders/create/', payload);
+      setRazorpayModalOpen(false);
+      clearCart();
+      toast.success('Order placed successfully! 🎉');
+      navigate(`/order-success/${res.data.id}`, { state: { order: res.data } });
+    } catch (err) {
+      const data = err.response?.data;
+      const msg = typeof data === 'object' ? Object.values(data).flat().join(' ') : 'Failed to place order';
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handlePlaceOrder = async () => {
     if (!selectedAddressId) {
       toast.error('Please select or add a delivery address');
@@ -118,36 +154,12 @@ export default function Checkout() {
       return;
     }
 
-    setLoading(true);
-    try {
-      const payload = {
-        restaurant: cart.restaurantId,
-        address_id: selectedAddressId,
-        phone,
-        coupon_code: couponCode,
-        tip,
-        payment_method: paymentMethod,
-        instructions,
-        scheduled_for: deliveryTiming === 'SCHEDULE' ? new Date(scheduleTime).toISOString() : null,
-        items: cart.items.map((i) => ({
-          menu_item: i.id,
-          quantity: i.qty,
-          variant_name: i.variant_name || '',
-          addons: i.addons || [],
-        })),
-      };
-
-      const res = await api.post('orders/create/', payload);
-      clearCart();
-      toast.success('Order placed successfully! 🎉');
-      navigate(`/order-success/${res.data.id}`, { state: { order: res.data } });
-    } catch (err) {
-      const data = err.response?.data;
-      const msg = typeof data === 'object' ? Object.values(data).flat().join(' ') : 'Failed to place order';
-      toast.error(msg);
-    } finally {
-      setLoading(false);
+    if (paymentMethod === 'UPI') {
+      setRazorpayModalOpen(true);
+      return;
     }
+
+    await executePlaceOrder();
   };
 
   const selectedAddr = addresses.find((a) => a.id === selectedAddressId);
@@ -363,7 +375,13 @@ export default function Checkout() {
                   disabled: walletBalance < total,
                 },
                 { id: 'COD', label: 'Cash on Delivery (COD)', desc: 'Pay with cash or UPI upon delivery', icon: Banknote },
-                { id: 'UPI', label: 'Instant UPI (Test Mode)', desc: 'Google Pay / PhonePe / Paytm mock gateway', icon: Smartphone, testMode: true },
+                {
+                  id: 'UPI',
+                  label: 'Razorpay UPI / QR Code',
+                  desc: 'Scan QR with GPay, PhonePe, Paytm, or pay via razorpay.me/@murugan9348',
+                  icon: Smartphone,
+                  isRazorpay: true,
+                },
                 { id: 'CARD', label: 'Debit / Credit Card (Test Mode)', desc: 'Mock card transaction with 1-click test checkout', icon: CreditCard, testMode: true },
               ].map((m) => {
                 const isSelected = paymentMethod === m.id;
@@ -413,6 +431,114 @@ export default function Checkout() {
                 );
               })}
             </div>
+
+            {paymentMethod === 'UPI' && (
+              <div
+                style={{
+                  marginTop: 14,
+                  padding: '14px',
+                  borderRadius: 'var(--radius-sm, 8px)',
+                  background: 'var(--primary-light, #EFF6FF)',
+                  border: '1px solid #93C5FD',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span
+                      style={{
+                        background: '#0284C7',
+                        color: '#FFFFFF',
+                        fontSize: '0.72rem',
+                        fontWeight: 800,
+                        padding: '2px 6px',
+                        borderRadius: 4,
+                      }}
+                    >
+                      Razorpay
+                    </span>
+                    <strong style={{ fontSize: '0.88rem' }}>Scan QR to Pay ₹{total.toFixed(2)}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRazorpayModalOpen(true)}
+                    style={{
+                      fontSize: '0.78rem',
+                      color: '#0284C7',
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontWeight: 700,
+                    }}
+                  >
+                    Expand QR ↗
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                  <img
+                    src="/razorpay-qr.jpg"
+                    alt="Murugan Razorpay QR Standee"
+                    style={{
+                      width: 90,
+                      height: 120,
+                      borderRadius: 8,
+                      border: '1px solid #93C5FD',
+                      background: '#FFFFFF',
+                      display: 'block',
+                      flexShrink: 0,
+                      objectFit: 'cover',
+                      objectPosition: 'center 38%',
+                      boxShadow: '0 4px 10px rgba(0, 0, 0, 0.08)',
+                    }}
+                    onError={(e) => {
+                      e.target.src = `https://api.qrserver.com/v1/create-qr-code/?size=140x140&margin=6&data=${encodeURIComponent('https://razorpay.me/@murugan9348')}`;
+                    }}
+                  />
+                  <div>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--ink)', fontWeight: 700 }}>
+                      Pay to: Murugan (@murugan9348)
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: 2 }}>
+                      Handle: razorpay.me/@murugan9348
+                    </div>
+                    <div style={{ marginTop: 8, display: 'flex', gap: 6 }}>
+                      <a
+                        href="https://razorpay.me/@murugan9348"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          fontSize: '0.75rem',
+                          background: '#0284C7',
+                          color: '#FFFFFF',
+                          padding: '4px 10px',
+                          borderRadius: 6,
+                          textDecoration: 'none',
+                          fontWeight: 700,
+                        }}
+                      >
+                        Open Link ↗
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setRazorpayModalOpen(true)}
+                        style={{
+                          fontSize: '0.75rem',
+                          background: 'var(--surface)',
+                          color: 'var(--ink)',
+                          border: '1px solid var(--border)',
+                          padding: '4px 10px',
+                          borderRadius: 6,
+                          cursor: 'pointer',
+                          fontWeight: 600,
+                        }}
+                      >
+                        Show Fullscreen QR
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div
               style={{
@@ -486,7 +612,7 @@ export default function Checkout() {
               onClick={handlePlaceOrder}
               style={{ fontWeight: 800, letterSpacing: '0.3px' }}
             >
-              {loading ? 'Placing Order...' : `Pay & Place Order → ₹${total.toFixed(2)}`}
+              {loading ? 'Placing Order...' : (paymentMethod === 'UPI' ? `Scan QR & Pay → ₹${total.toFixed(2)}` : `Pay & Place Order → ₹${total.toFixed(2)}`)}
             </Button>
           </div>
         </div>
@@ -567,6 +693,15 @@ export default function Checkout() {
           </div>
         </form>
       </Modal>
+
+      {/* Razorpay QR Code Payment Modal */}
+      <RazorpayQrModal
+        isOpen={razorpayModalOpen}
+        onClose={() => setRazorpayModalOpen(false)}
+        amount={total}
+        onPaymentSuccess={executePlaceOrder}
+        isSubmitting={loading}
+      />
     </div>
   );
 }

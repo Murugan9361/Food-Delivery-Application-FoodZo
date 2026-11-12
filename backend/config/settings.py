@@ -228,4 +228,9 @@ if SMS_BACKEND.lower() == 'twilio' and SMS_ENABLED:
     if missing_fields:
         print(f"[WARNING] Twilio SMS backend is selected but required configuration is missing ({', '.join(missing_fields)}). Outgoing SMS will fail. (No silent fallback to console).")
 
+# Razorpay Configuration
+RAZORPAY_HANDLE = os.environ.get('RAZORPAY_HANDLE', 'razorpay.me/@murugan9348')
+RAZORPAY_MERCHANT_NAME = os.environ.get('RAZORPAY_MERCHANT_NAME', 'Murugan')
+RAZORPAY_UPI_ID = os.environ.get('RAZORPAY_UPI_ID', 'murugan9348@razorpay')
+
 

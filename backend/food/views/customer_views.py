@@ -1356,3 +1356,27 @@ class TrackingLinkResolveView(APIView):
         })
 
 
+class PaymentConfigView(APIView):
+    """GET /api/payment-config/ - Public payment handle and gateway configuration."""
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        from ..models import PlatformSetting
+        from django.conf import settings
+        ps = PlatformSetting.get_settings()
+        handle = getattr(ps, 'razorpay_handle', None) or getattr(settings, 'RAZORPAY_HANDLE', 'razorpay.me/@murugan9348')
+        merchant = getattr(ps, 'razorpay_merchant_name', None) or getattr(settings, 'RAZORPAY_MERCHANT_NAME', 'Murugan')
+        upi_id = getattr(ps, 'razorpay_upi_id', None) or getattr(settings, 'RAZORPAY_UPI_ID', 'murugan9348@razorpay')
+
+        clean_handle = handle.replace('https://', '').replace('http://', '').strip('/')
+        url = f"https://{clean_handle}"
+
+        return Response({
+            'razorpay_handle': clean_handle,
+            'razorpay_url': url,
+            'razorpay_merchant_name': merchant,
+            'upi_id': upi_id,
+            'accepted_methods': ['UPI', 'COD', 'WALLET', 'CARD'],
+        })
+
+

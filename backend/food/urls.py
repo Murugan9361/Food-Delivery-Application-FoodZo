@@ -14,7 +14,7 @@ from food.views.customer_views import (
     OrderReorderView, OrderReviewView, CustomerLocationView, ProfileView,
     WalletView, NotificationListView, CollectionListView, SupportTicketView,
     OrderOTPRegenerateView, OrderRateRiderView, CustomerOrderMessagesView, CustomerCallProxyView,
-    TrackingLinkResolveView
+    TrackingLinkResolveView, PaymentConfigView
 )
 from food.views.rider_views import (
     RiderProfileView, RiderOnboardingDocumentsView, RiderStatusView,
@@ -408,6 +408,9 @@ urlpatterns = [
 
     # Public Signed Tracking Link
     path('t/<str:token>/', TrackingLinkResolveView.as_view(), name='tracking-link-resolve'),
+
+    # Public Payment Handle & Gateway Configuration
+    path('payment-config/', PaymentConfigView.as_view(), name='payment-config'),
 
     # Superadmin Email & SMS Status & Test
     path('superadmin/email/status/', SuperAdminEmailStatusView.as_view(), name='superadmin-email-status'),

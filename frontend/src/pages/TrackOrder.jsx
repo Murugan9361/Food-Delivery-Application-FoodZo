@@ -12,6 +12,7 @@ import Button from '../components/ui/Button';
 import Skeleton from '../components/ui/Skeleton';
 import Modal from '../components/ui/Modal';
 import AddressPicker from '../components/AddressPicker';
+import RazorpayQrModal from '../components/RazorpayQrModal';
 import usePolling from '../hooks/usePolling';
 import useLiveLocation from '../hooks/useLiveLocation';
 import toast from 'react-hot-toast';
@@ -51,6 +52,7 @@ export default function TrackOrder() {
   const [rateComment, setRateComment] = useState('');
   const [selectedTags, setSelectedTags] = useState([]);
   const [submittingRate, setSubmittingRate] = useState(false);
+  const [razorpayModalOpen, setRazorpayModalOpen] = useState(false);
 
   // OTP Resend & Cooldown
   const [resendCooldown, setResendCooldown] = useState(0);
@@ -939,8 +941,48 @@ export default function TrackOrder() {
                     </div>
                   )}
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.95rem', fontWeight: 900, color: 'var(--ink)', marginTop: 4 }}>
-                    <span>Total Paid</span>
+                    <span>{order.payment_status === 'PAID' ? 'Total Paid' : 'Total Amount'}</span>
                     <span style={{ color: 'var(--primary)' }}>₹{order.total}</span>
+                  </div>
+
+                  <div
+                    style={{
+                      marginTop: 12,
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      background: 'var(--surface-light, #F8FAFC)',
+                      border: '1px solid var(--border)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                    }}
+                  >
+                    <div>
+                      <div
+                        style={{
+                          fontSize: '0.75rem',
+                          fontWeight: 700,
+                          color: order.payment_status === 'PAID' ? 'var(--success)' : '#D97706',
+                        }}
+                      >
+                        {order.payment_status === 'PAID' ? '✓ PAID ONLINE' : '● PAYMENT DUE (COD)'}
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--muted)' }}>
+                        Method: {order.payment_method || 'COD'}
+                      </div>
+                    </div>
+                    {order.payment_status !== 'PAID' && order.status !== 'CANCELLED' && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => setRazorpayModalOpen(true)}
+                        style={{ fontSize: '0.75rem', padding: '5px 10px', fontWeight: 700 }}
+                      >
+                        Pay via Razorpay QR ↗
+                      </Button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1209,6 +1251,20 @@ export default function TrackOrder() {
             </Button>
           </div>
         </Modal>
+      )}
+
+      {/* Razorpay QR Payment Modal for COD / Pending Payment */}
+      {order && (
+        <RazorpayQrModal
+          isOpen={razorpayModalOpen}
+          onClose={() => setRazorpayModalOpen(false)}
+          amount={order.total}
+          orderId={order.id}
+          onPaymentSuccess={() => {
+            toast.success('Payment completed via Razorpay! 🎉');
+            setRazorpayModalOpen(false);
+          }}
+        />
       )}
 
       {/* Responsive layout CSS */}

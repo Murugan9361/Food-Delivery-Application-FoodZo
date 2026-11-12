@@ -923,6 +923,9 @@ class PlatformSetting(models.Model):
     cash_in_hand_limit = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('2000.00'))
     rider_feed_radius_km = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('5.00'))
     identifier_retention_days = models.IntegerField(default=30)
+    razorpay_handle = models.CharField(max_length=200, default='razorpay.me/@murugan9348')
+    razorpay_merchant_name = models.CharField(max_length=100, default='Murugan')
+    razorpay_upi_id = models.CharField(max_length=100, default='murugan9348@razorpay', blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     @classmethod

@@ -3,6 +3,7 @@ import { Wallet as WalletIcon, Plus, ArrowUpRight, ArrowDownLeft, Share2, Copy, 
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
+import RazorpayQrModal from '../components/RazorpayQrModal';
 import api from '../api';
 import toast from 'react-hot-toast';
 
@@ -13,6 +14,7 @@ export default function Wallet() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [razorpayModalOpen, setRazorpayModalOpen] = useState(false);
 
   const fetchWallet = async () => {
     try {
@@ -114,15 +116,25 @@ export default function Wallet() {
               + ₹{amt}
             </button>
           ))}
-          <Button
-            variant="surface"
-            size="sm"
-            onClick={handleTopUp}
-            loading={submitting}
-            style={{ marginLeft: 'auto', fontWeight: 700 }}
-          >
-            Add ₹{topUpAmount}
-          </Button>
+          <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setRazorpayModalOpen(true)}
+              style={{ fontWeight: 700, backgroundColor: 'rgba(255,255,255,0.15)', color: '#FFFFFF', borderColor: 'rgba(255,255,255,0.4)' }}
+            >
+              Pay via Razorpay QR ↗
+            </Button>
+            <Button
+              variant="surface"
+              size="sm"
+              onClick={handleTopUp}
+              loading={submitting}
+              style={{ fontWeight: 700 }}
+            >
+              Add ₹{topUpAmount}
+            </Button>
+          </div>
         </div>
       </Card>
 
@@ -228,6 +240,18 @@ export default function Wallet() {
           </div>
         )}
       </Card>
+
+      {/* Razorpay QR Code Top-up Modal */}
+      <RazorpayQrModal
+        isOpen={razorpayModalOpen}
+        onClose={() => setRazorpayModalOpen(false)}
+        amount={topUpAmount}
+        onPaymentSuccess={() => {
+          setRazorpayModalOpen(false);
+          handleTopUp();
+        }}
+        isSubmitting={submitting}
+      />
     </div>
   );
 }
