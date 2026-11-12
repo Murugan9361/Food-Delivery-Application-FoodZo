@@ -1,0 +1,452 @@
+[
+  {
+    "page": "dashboard",
+    "testid": "sa-dashboard-refresh",
+    "action": "Refresh Dashboard Metrics",
+    "expected_api": "GET /api/superadmin/dashboard/",
+    "visible_result": "KPI counters and charts update with latest metrics",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": null
+  },
+  {
+    "page": "users",
+    "testid": "sa-users-create",
+    "action": "Open Create User Modal",
+    "expected_api": "POST /api/superadmin/users/",
+    "visible_result": "Create user dialog opens with role and credentials form",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": "CREATE_USER"
+  },
+  {
+    "page": "users",
+    "testid": "sa-users-search",
+    "action": "Search Users Filter",
+    "expected_api": "GET /api/superadmin/users/?search=",
+    "visible_result": "User list filtered by username, email or phone",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": null
+  },
+  {
+    "page": "users",
+    "testid": "sa-users-role-filter",
+    "action": "Filter Users By Role",
+    "expected_api": "GET /api/superadmin/users/?role=",
+    "visible_result": "User table displays only selected role",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": null
+  },
+  {
+    "page": "users",
+    "testid": "sa-users-edit",
+    "action": "Edit User Profile",
+    "expected_api": "PATCH /api/superadmin/users/<id>/",
+    "visible_result": "Edit modal opens and saves profile updates",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": "UPDATE_USER"
+  },
+  {
+    "page": "users",
+    "testid": "sa-users-toggle-active",
+    "action": "Suspend or Activate User Account",
+    "expected_api": "PATCH /api/superadmin/users/<id>/toggle-active/",
+    "visible_result": "Account active badge toggles and access state updates",
+    "destructive": true,
+    "needs_reason": true,
+    "audit_action": "TOGGLE_USER_ACTIVE"
+  },
+  {
+    "page": "users",
+    "testid": "sa-users-delete",
+    "action": "Soft Delete User Account",
+    "expected_api": "DELETE /api/superadmin/users/<id>/",
+    "visible_result": "User soft deleted and identifiers reserved for retention period",
+    "destructive": true,
+    "needs_reason": true,
+    "audit_action": "SOFT_DELETE_USER"
+  },
+  {
+    "page": "users",
+    "testid": "sa-users-restore",
+    "action": "Restore Soft-Deleted User",
+    "expected_api": "POST /api/superadmin/users/<id>/restore/",
+    "visible_result": "User restored to active state with original identifiers intact",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": "RESTORE_USER"
+  },
+  {
+    "page": "users",
+    "testid": "sa-users-permanent-delete",
+    "action": "Delete Permanently & Release Identifiers",
+    "expected_api": "POST /api/superadmin/users/<id>/hard-delete/",
+    "visible_result": "Account anonymized or removed; username, email and phone released",
+    "destructive": true,
+    "needs_reason": true,
+    "audit_action": "HARD_DELETE_USER"
+  },
+  {
+    "page": "users",
+    "testid": "sa-users-export",
+    "action": "Export Users to CSV",
+    "expected_api": "GET /api/superadmin/users/export/",
+    "visible_result": "CSV file download initiated with masked user records",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": "EXPORT_USERS"
+  },
+  {
+    "page": "users",
+    "testid": "sa-users-import",
+    "action": "Import Users from CSV",
+    "expected_api": "POST /api/superadmin/users/import-csv/",
+    "visible_result": "Bulk user accounts created with conflict report",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": "IMPORT_USERS"
+  },
+  {
+    "page": "restaurants",
+    "testid": "sa-restaurants-create",
+    "action": "Add New Restaurant Partner",
+    "expected_api": "POST /api/superadmin/restaurants/",
+    "visible_result": "New restaurant created and assigned to owner",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": "CREATE_RESTAURANT"
+  },
+  {
+    "page": "restaurants",
+    "testid": "sa-restaurants-search",
+    "action": "Search Restaurant Registry",
+    "expected_api": "GET /api/superadmin/restaurants/?search=",
+    "visible_result": "Restaurant table filtered by name, owner or FSSAI",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": null
+  },
+  {
+    "page": "restaurants",
+    "testid": "sa-restaurants-toggle-status",
+    "action": "Approve or Suspend Restaurant",
+    "expected_api": "POST /api/superadmin/restaurants/<id>/toggle-status/",
+    "visible_result": "Restaurant approval status updated",
+    "destructive": true,
+    "needs_reason": true,
+    "audit_action": "TOGGLE_RESTAURANT_STATUS"
+  },
+  {
+    "page": "restaurants",
+    "testid": "sa-restaurants-delete",
+    "action": "Delete Restaurant",
+    "expected_api": "DELETE /api/superadmin/restaurants/<id>/",
+    "visible_result": "Restaurant archived and marked deleted",
+    "destructive": true,
+    "needs_reason": true,
+    "audit_action": "DELETE_RESTAURANT"
+  },
+  {
+    "page": "riders",
+    "testid": "sa-riders-search",
+    "action": "Search Rider Fleet",
+    "expected_api": "GET /api/superadmin/riders/?search=",
+    "visible_result": "Riders list filtered by name, vehicle number or phone",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": null
+  },
+  {
+    "page": "riders",
+    "testid": "sa-riders-approve",
+    "action": "Approve Rider Verification",
+    "expected_api": "POST /api/superadmin/riders/<id>/approve/",
+    "visible_result": "Rider verification badge turns active and ready for orders",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": "APPROVE_RIDER"
+  },
+  {
+    "page": "riders",
+    "testid": "sa-riders-suspend",
+    "action": "Suspend Rider Account",
+    "expected_api": "POST /api/superadmin/riders/<id>/suspend/",
+    "visible_result": "Rider account suspended with reason requirement",
+    "destructive": true,
+    "needs_reason": true,
+    "audit_action": "SUSPEND_RIDER"
+  },
+  {
+    "page": "riders",
+    "testid": "sa-riders-force-offline",
+    "action": "Force Rider Offline",
+    "expected_api": "POST /api/superadmin/riders/<id>/force-offline/",
+    "visible_result": "Rider shift terminated and status set to OFFLINE",
+    "destructive": true,
+    "needs_reason": true,
+    "audit_action": "FORCE_RIDER_OFFLINE"
+  },
+  {
+    "page": "riders",
+    "testid": "sa-riders-reveal-phone",
+    "action": "Reveal Protected Rider Phone",
+    "expected_api": "POST /api/superadmin/riders/<id>/reveal-phone/",
+    "visible_result": "Masked phone revealed with audited reason recorded",
+    "destructive": false,
+    "needs_reason": true,
+    "audit_action": "REVEAL_RIDER_PHONE"
+  },
+  {
+    "page": "orders",
+    "testid": "sa-orders-search",
+    "action": "Search Order Pipeline",
+    "expected_api": "GET /api/superadmin/orders/?search=",
+    "visible_result": "Order table filtered by ID, customer or restaurant",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": null
+  },
+  {
+    "page": "orders",
+    "testid": "sa-orders-timeline",
+    "action": "Open Order Timeline Modal",
+    "expected_api": "GET /api/superadmin/orders/<id>/",
+    "visible_result": "Modal displays chronological status hops and notification logs",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": null
+  },
+  {
+    "page": "orders",
+    "testid": "sa-orders-trace",
+    "action": "Inspect Flow Trace (H1..H10)",
+    "expected_api": "GET /api/superadmin/orders/<id>/trace/",
+    "visible_result": "Full lifecycle trace displayed with automated milestone checks",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": null
+  },
+  {
+    "page": "orders",
+    "testid": "sa-orders-receipt",
+    "action": "View Detailed Order Receipt",
+    "expected_api": "GET /api/superadmin/orders/<id>/",
+    "visible_result": "Itemized bill breakdown and tax summary shown",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": null
+  },
+  {
+    "page": "orders",
+    "testid": "sa-orders-reassign",
+    "action": "Reassign Order to Nearby Rider",
+    "expected_api": "POST /api/superadmin/orders/<id>/reassign-rider/",
+    "visible_result": "Active order reassigned to selected available rider",
+    "destructive": false,
+    "needs_reason": true,
+    "audit_action": "REASSIGN_ORDER_RIDER"
+  },
+  {
+    "page": "orders",
+    "testid": "sa-orders-cancel",
+    "action": "Force Cancel Order with Refund",
+    "expected_api": "POST /api/superadmin/orders/<id>/cancel/",
+    "visible_result": "Order cancelled, customer refunded, cancellation audited",
+    "destructive": true,
+    "needs_reason": true,
+    "audit_action": "FORCE_CANCEL_ORDER"
+  },
+  {
+    "page": "orders",
+    "testid": "sa-orders-force-complete",
+    "action": "Force Complete Order Delivery",
+    "expected_api": "POST /api/superadmin/orders/<id>/force-complete/",
+    "visible_result": "Order marked delivered, earnings credited, action audited",
+    "destructive": true,
+    "needs_reason": true,
+    "audit_action": "FORCE_COMPLETE_ORDER"
+  },
+  {
+    "page": "orders",
+    "testid": "sa-orders-resolve-address-issue",
+    "action": "Resolve Rider Address Difficulty",
+    "expected_api": "PATCH /api/superadmin/address-issues/<id>/resolve/",
+    "visible_result": "Address issue marked resolved with admin reason",
+    "destructive": false,
+    "needs_reason": true,
+    "audit_action": "RESOLVE_ADDRESS_ISSUE"
+  },
+  {
+    "page": "customers",
+    "testid": "sa-customers-search",
+    "action": "Search Customer Accounts",
+    "expected_api": "GET /api/superadmin/customers/?search=",
+    "visible_result": "Customer table filtered by name, phone or email",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": null
+  },
+  {
+    "page": "customers",
+    "testid": "sa-customers-credit-wallet",
+    "action": "Adjust Customer Wallet Balance",
+    "expected_api": "POST /api/superadmin/customers/<id>/wallet-adjust/",
+    "visible_result": "Wallet credited or debited with audited transaction note",
+    "destructive": false,
+    "needs_reason": true,
+    "audit_action": "ADJUST_CUSTOMER_WALLET"
+  },
+  {
+    "page": "customers",
+    "testid": "sa-customers-suspend",
+    "action": "Suspend Customer Account",
+    "expected_api": "POST /api/superadmin/customers/<id>/suspend/",
+    "visible_result": "Customer ordering suspended with reason recorded",
+    "destructive": true,
+    "needs_reason": true,
+    "audit_action": "SUSPEND_CUSTOMER"
+  },
+  {
+    "page": "alerts",
+    "testid": "sa-alerts-refresh",
+    "action": "Refresh Alerts Feed",
+    "expected_api": "GET /api/superadmin/alerts/",
+    "visible_result": "Alerts list refreshed with open system notifications",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": null
+  },
+  {
+    "page": "alerts",
+    "testid": "sa-alerts-resolve",
+    "action": "Acknowledge / Resolve System Alert",
+    "expected_api": "POST /api/superadmin/alerts/<id>/resolve/",
+    "visible_result": "Alert removed from active view and marked resolved",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": "RESOLVE_ALERT"
+  },
+  {
+    "page": "alerts",
+    "testid": "sa-alerts-dismiss",
+    "action": "Dismiss Operational Alert",
+    "expected_api": "POST /api/superadmin/alerts/<id>/dismiss/",
+    "visible_result": "Alert dismissed and archived",
+    "destructive": true,
+    "needs_reason": false,
+    "audit_action": "DISMISS_ALERT"
+  },
+  {
+    "page": "audit",
+    "testid": "sa-audit-search",
+    "action": "Filter Audit Trail",
+    "expected_api": "GET /api/superadmin/audit-logs/?search=",
+    "visible_result": "Audit log rows filtered by actor, action or order ID",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": null
+  },
+  {
+    "page": "audit",
+    "testid": "sa-audit-export",
+    "action": "Export Audit Logs CSV",
+    "expected_api": "GET /api/superadmin/audit-logs/export/",
+    "visible_result": "CSV file download of full immutable audit records",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": "EXPORT_AUDIT_LOGS"
+  },
+  {
+    "page": "notifications",
+    "testid": "sa-notifications-tab",
+    "action": "Toggle Notification Delivery Channels",
+    "expected_api": "GET /api/superadmin/notification-logs/",
+    "visible_result": "Switch between SMS and Email dispatch records",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": null
+  },
+  {
+    "page": "notifications",
+    "testid": "sa-notifications-retry",
+    "action": "Retry Failed Notification Dispatch",
+    "expected_api": "POST /api/superadmin/notification-logs/<id>/retry/",
+    "visible_result": "Failed dispatch resent via active gateway",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": "RETRY_NOTIFICATION"
+  },
+  {
+    "page": "settings",
+    "testid": "sa-settings-save",
+    "action": "Save Platform Algorithm Parameters",
+    "expected_api": "POST /api/superadmin/settings/",
+    "visible_result": "Updated fee formulas, commission and dispatch radii active",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": "UPDATE_PLATFORM_SETTINGS"
+  },
+  {
+    "page": "settings",
+    "testid": "sa-settings-send-test-sms",
+    "action": "Send Test SMS Dispatch",
+    "expected_api": "POST /api/superadmin/settings/send-test-sms/",
+    "visible_result": "SMS sent to phone; rate-limited to 3/hour and audited",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": "SEND_TEST_SMS"
+  },
+  {
+    "page": "settings",
+    "testid": "sa-settings-send-test-email",
+    "action": "Send Test Email Dispatch",
+    "expected_api": "POST /api/superadmin/settings/send-test-email/",
+    "visible_result": "Email sent to address; rate-limited to 3/hour and audited",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": "SEND_TEST_EMAIL"
+  },
+  {
+    "page": "settings",
+    "testid": "sa-settings-retention-save",
+    "action": "Save Identifier Retention Days",
+    "expected_api": "POST /api/superadmin/settings/retention/",
+    "visible_result": "Retention policy updated (0-365 days)",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": "UPDATE_RETENTION_SETTINGS"
+  },
+  {
+    "page": "map",
+    "testid": "sa-map-refresh",
+    "action": "Refresh Live Fleet Tracking Map",
+    "expected_api": "GET /api/superadmin/live-map/",
+    "visible_result": "Active riders, restaurants and orders refreshed on map",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": null
+  },
+  {
+    "page": "nav",
+    "testid": "sa-nav-theme-toggle",
+    "action": "Toggle Light / Dark Interface Theme",
+    "expected_api": "local",
+    "visible_result": "Theme switches between dark and light mode",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": null
+  },
+  {
+    "page": "nav",
+    "testid": "sa-nav-logout",
+    "action": "Sign Out Super Admin Session",
+    "expected_api": "POST /api/auth/logout/",
+    "visible_result": "Auth session cleared and redirected to login",
+    "destructive": false,
+    "needs_reason": false,
+    "audit_action": "LOGOUT"
+  }
+]

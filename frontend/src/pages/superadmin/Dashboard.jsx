@@ -92,6 +92,8 @@ export default function Dashboard() {
           <button
             onClick={() => fetchDashboard(false)}
             disabled={isRefreshing}
+            data-testid="sa-dashboard-refresh"
+            aria-label="Refresh Dashboard Metrics"
             style={{
               display: 'flex',
               alignItems: 'center',

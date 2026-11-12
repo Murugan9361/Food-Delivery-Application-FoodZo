@@ -351,6 +351,10 @@ class Address(models.Model):
     lat = models.DecimalField(max_digits=9, decimal_places=6)
     lng = models.DecimalField(max_digits=9, decimal_places=6)
     is_default = models.BooleanField(default=False)
+    verified_pin_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    verified_pin_lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    verified_pin_note = models.CharField(max_length=200, blank=True)
+    verified_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return f"{self.label}: {self.address_line[:30]}"
@@ -569,6 +573,76 @@ class OrderEvent(models.Model):
         return f"Order #{self.order_id} -> {self.status}"
 
 
+class DeliveryPin(models.Model):
+    KIND_CHOICES = [
+        ('DROP_POINT', 'Drop Point'),
+        ('LANDMARK', 'Landmark'),
+        ('ISSUE_CORRECTION', 'Issue Correction'),
+    ]
+    SOURCE_CHOICES = [
+        ('GPS', 'GPS'),
+        ('MANUAL', 'Manual'),
+    ]
+    CUSTOMER_STATUS_CHOICES = [
+        ('PENDING', 'Pending'),
+        ('APPROVED', 'Approved'),
+        ('ADJUSTED', 'Adjusted'),
+        ('REJECTED', 'Rejected'),
+    ]
+
+    order = models.ForeignKey('Order', on_delete=models.CASCADE, related_name='delivery_pins')
+    rider = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='rider_delivery_pins')
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES, default='DROP_POINT')
+    lat = models.DecimalField(max_digits=9, decimal_places=6)
+    lng = models.DecimalField(max_digits=9, decimal_places=6)
+    accuracy_m = models.FloatField(null=True, blank=True)
+    source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default='GPS')
+    note = models.CharField(max_length=200, blank=True)
+    gate = models.CharField(max_length=50, blank=True)
+    floor = models.CharField(max_length=50, blank=True)
+    landmark = models.CharField(max_length=150, blank=True)
+    customer_status = models.CharField(max_length=15, choices=CUSTOMER_STATUS_CHOICES, default='PENDING')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Pin #{self.id} for Order #{self.order_id} ({self.kind} - {self.customer_status})"
+
+
+class AddressIssue(models.Model):
+    TYPE_CHOICES = [
+        ('WRONG_PIN', 'Wrong Location Pin'),
+        ('INCOMPLETE', 'Incomplete Address Details'),
+        ('NOT_FOUND', 'Address Not Found'),
+    ]
+    STATUS_CHOICES = [
+        ('OPEN', 'Open'),
+        ('CUSTOMER_RESPONDED', 'Customer Responded'),
+        ('ADMIN_RESOLVED', 'Admin Resolved'),
+    ]
+
+    order = models.ForeignKey('Order', on_delete=models.CASCADE, related_name='address_issues')
+    rider = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='reported_address_issues')
+    type = models.CharField(max_length=20, choices=TYPE_CHOICES, default='WRONG_PIN')
+    corrected_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    corrected_lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    note = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='OPEN')
+    resolved_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='resolved_address_issues')
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Issue #{self.id} on Order #{self.order_id} ({self.type} - {self.status})"
+
+
 class Review(SoftDeleteModel):
     order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name='review')
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='reviews')
@@ -758,6 +832,8 @@ class AdminAlert(models.Model):
         ('ORDER_DELAYED', 'Order Delayed'),
         ('RESTAURANT_PENDING', 'Restaurant Pending Approval'),
         ('RIDER_PENDING', 'Rider Pending Approval'),
+        ('RIDER_FAR_PIN', 'Rider Far Pin'),
+        ('ADDRESS_ISSUE', 'Address Issue'),
     ]
     SEVERITY_CHOICES = [
         ('INFO', 'Info'),

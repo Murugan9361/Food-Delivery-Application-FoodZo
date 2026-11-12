@@ -21,6 +21,7 @@ if env_file.exists():
                         os.environ[_k] = _v
     except Exception:
         pass
+ENV_FILE_PATH = str(env_file) if env_file.exists() else None
 SECRET_KEY = 'django-insecure-food-delivery-secret-key-change-in-production'
 DEBUG = True
 ALLOWED_HOSTS = ['*']
@@ -120,7 +121,7 @@ REST_FRAMEWORK = {
         'otp_resend': '5/hour',
         'availability_check': '60/min',
         'admin_write': '60/min',
-        'test_email': '5/hour',
+        'test_email': '3/hour',
         'test_sms': '3/hour',
         'twilio_webhook': '120/min',
     },
@@ -158,10 +159,16 @@ DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'FoodZo <noreply@foodz
 EMAIL_TIMEOUT = int(os.environ.get('EMAIL_TIMEOUT', 10))
 SITE_URL = os.environ.get('SITE_URL', 'http://localhost:5173')
 
-# Startup validation & warning for production SMTP
-if not DEBUG and not IS_TESTING and 'smtp' in EMAIL_BACKEND.lower():
-    if not EMAIL_HOST or not EMAIL_HOST_USER or not EMAIL_HOST_PASSWORD:
-        print("[WARNING] SMTP email is enabled but EMAIL_HOST or credentials are empty. Outgoing emails will fail.")
+# Startup validation & warning for SMTP email (never fall back silently to console)
+if 'smtp' in EMAIL_BACKEND.lower():
+    missing_email_fields = []
+    if not EMAIL_HOST: missing_email_fields.append('EMAIL_HOST')
+    if not EMAIL_HOST_USER: missing_email_fields.append('EMAIL_HOST_USER')
+    if not EMAIL_HOST_PASSWORD: missing_email_fields.append('EMAIL_HOST_PASSWORD')
+    if missing_email_fields:
+        print(f"[WARNING] SMTP email backend is configured but required settings are missing ({', '.join(missing_email_fields)}). Outgoing emails will fail. (No silent fallback to console).")
+    if EMAIL_USE_TLS and EMAIL_USE_SSL:
+        print("[WARNING] Both EMAIL_USE_TLS and EMAIL_USE_SSL are enabled. Only one protocol should be active.")
 
 # =====================================================
 # TWILIO SMS CONFIGURATION
@@ -207,8 +214,8 @@ def mask_phone_number(phone: str) -> str:
     return p[:3] + "******" + p[-2:]
 
 
-# Startup validation for Twilio SMS
-if not DEBUG and not IS_TESTING and SMS_BACKEND.lower() == 'twilio' and SMS_ENABLED:
+# Startup validation & warning for Twilio SMS (never fall back silently to console)
+if SMS_BACKEND.lower() == 'twilio' and SMS_ENABLED:
     missing_fields = []
     if not TWILIO_ACCOUNT_SID:
         missing_fields.append('TWILIO_ACCOUNT_SID')
@@ -219,6 +226,6 @@ if not DEBUG and not IS_TESTING and SMS_BACKEND.lower() == 'twilio' and SMS_ENAB
     if not TWILIO_STATUS_CALLBACK_URL:
         missing_fields.append('TWILIO_STATUS_CALLBACK_URL')
     if missing_fields:
-        print(f"[WARNING] Twilio SMS backend is selected but required configuration is missing ({', '.join(missing_fields)}). Outgoing SMS will fail.")
+        print(f"[WARNING] Twilio SMS backend is selected but required configuration is missing ({', '.join(missing_fields)}). Outgoing SMS will fail. (No silent fallback to console).")
 
 

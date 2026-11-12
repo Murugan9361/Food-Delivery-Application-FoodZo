@@ -15,6 +15,8 @@ import useLiveLocation from '../hooks/useLiveLocation';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import RiderDropPointModal from '../components/rider/RiderDropPointModal';
+import RiderAddressIssueModal from '../components/rider/RiderAddressIssueModal';
 
 // Web Audio sound synthesizer for incoming order chime
 class RiderChimeManager {
@@ -126,6 +128,11 @@ export default function DeliveryDashboard() {
   const [celebrationOpen, setCelebrationOpen] = useState(false);
   const [celebrationData, setCelebrationData] = useState(null);
 
+  // Rider Address Marking & Drop Point State (Part B)
+  const [dropPointModalOpen, setDropPointModalOpen] = useState(false);
+  const [addressIssueModalOpen, setAddressIssueModalOpen] = useState(false);
+  const [activePin, setActivePin] = useState(null);
+
   // Earnings & Financials
   const [earningsSummary, setEarningsSummary] = useState(null);
   const [earningsBreakdown, setEarningsBreakdown] = useState([]);
@@ -169,6 +176,18 @@ export default function DeliveryDashboard() {
       setActiveOrders(res.data);
     } catch {}
   }, []);
+
+  const fetchOrderPins = useCallback(async () => {
+    if (!primaryOrder?.id) return;
+    try {
+      const res = await api.get(`rider/orders/${primaryOrder.id}/pins/`);
+      if (res.data && res.data.length > 0) {
+        setActivePin(res.data[0]);
+      } else {
+        setActivePin(null);
+      }
+    } catch {}
+  }, [primaryOrder?.id]);
 
   const fetchPastOrders = useCallback(async () => {
     try {
@@ -242,6 +261,10 @@ export default function DeliveryDashboard() {
   usePolling(fetchOffers, 5000, { enabled: isOnline && !primaryOrder, pauseWhenHidden: false });
   usePolling(fetchActiveOrders, 5000, { enabled: Boolean(primaryOrder), pauseWhenHidden: false });
   usePolling(fetchDemandZones, 30000, { enabled: isOnline, pauseWhenHidden: true });
+  usePolling(fetchOrderPins, 5000, {
+    enabled: Boolean(primaryOrder?.id && (primaryOrder.delivery_step === 'OUT_FOR_DELIVERY' || primaryOrder.delivery_step === 'REACHED_CUSTOMER')),
+    pauseWhenHidden: false,
+  });
 
   // Stream GPS heartbeat continuously every 10 seconds while online
   useEffect(() => {
@@ -1414,9 +1437,94 @@ export default function DeliveryDashboard() {
                             </div>
                           )}
 
+                          {/* Part B: Verified Drop Point Badge */}
+                          {(primaryOrder.customer?.has_verified_pin || primaryOrder.has_verified_pin) && (
+                            <div style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 5,
+                              padding: '3px 8px',
+                              borderRadius: 999,
+                              backgroundColor: 'rgba(46, 125, 50, 0.1)',
+                              color: 'var(--success)',
+                              fontSize: '0.72rem',
+                              fontWeight: 700,
+                              marginTop: '0.5rem',
+                            }}>
+                              <Check size={12} strokeWidth={3} />
+                              <span>Verified Drop Point on File</span>
+                            </div>
+                          )}
+
+                          {/* Part B: Active Pin Info & Customer Status */}
+                          {activePin && (
+                            <div style={{
+                              marginTop: '0.75rem',
+                              padding: '0.55rem 0.75rem',
+                              backgroundColor: 'rgba(235, 94, 40, 0.08)',
+                              borderRadius: 'var(--radius-sm)',
+                              border: '1px solid rgba(235, 94, 40, 0.25)',
+                              fontSize: '0.78rem',
+                            }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <span style={{ fontWeight: 700, color: 'var(--primary)' }}>
+                                  📍 Drop Point: {activePin.kind}
+                                </span>
+                                <span style={{
+                                  padding: '2px 8px',
+                                  borderRadius: 999,
+                                  fontSize: '0.7rem',
+                                  fontWeight: 800,
+                                  backgroundColor: activePin.customer_status === 'APPROVED' ? 'rgba(46, 125, 50, 0.15)' :
+                                                   activePin.customer_status === 'ADJUSTED' ? 'rgba(33, 150, 243, 0.15)' :
+                                                   activePin.customer_status === 'REJECTED' ? 'rgba(229, 72, 77, 0.15)' : 'rgba(245, 166, 35, 0.15)',
+                                  color: activePin.customer_status === 'APPROVED' ? 'var(--success)' :
+                                         activePin.customer_status === 'ADJUSTED' ? '#1976d2' :
+                                         activePin.customer_status === 'REJECTED' ? 'var(--danger)' : 'var(--warning)',
+                                }}>
+                                  {activePin.customer_status === 'APPROVED' ? 'Customer Approved ✓' :
+                                   activePin.customer_status === 'ADJUSTED' ? 'Customer Adjusted 📍' :
+                                   activePin.customer_status === 'REJECTED' ? 'Customer Rejected ✗' : 'Customer Status: PENDING'}
+                                </span>
+                              </div>
+                              {(activePin.landmark || activePin.gate || activePin.floor || activePin.note) && (
+                                <div style={{ marginTop: 4, color: 'var(--muted)', fontSize: '0.72rem' }}>
+                                  {[
+                                    activePin.landmark && `Landmark: ${activePin.landmark}`,
+                                    activePin.gate && `Gate: ${activePin.gate}`,
+                                    activePin.floor && `Floor: ${activePin.floor}`,
+                                    activePin.note && `Note: ${activePin.note}`
+                                  ].filter(Boolean).join(' • ')}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Address Action Bar (Mark Drop Point / Wrong Address) */}
+                          <div style={{ display: 'flex', gap: 8, marginTop: '0.75rem' }}>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: '0.78rem' }}
+                              onClick={() => setDropPointModalOpen(true)}
+                            >
+                              <MapPin size={14} color="var(--primary)" />
+                              <span>{activePin ? 'Update Pin' : 'Mark Drop Point'}</span>
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: '0.78rem', borderColor: 'var(--warning)', color: 'var(--warning)' }}
+                              onClick={() => setAddressIssueModalOpen(true)}
+                            >
+                              <AlertTriangle size={14} />
+                              <span>Wrong Address</span>
+                            </Button>
+                          </div>
+
                           <div style={{ display: 'flex', gap: 10, marginTop: '1rem' }}>
                             <a
-                              href={`https://www.google.com/maps/dir/?api=1&destination=${primaryOrder.customer.lat},${primaryOrder.customer.lng}`}
+                              href={`https://www.google.com/maps/dir/?api=1&destination=${activePin?.lat ? activePin.lat : primaryOrder.customer.lat},${activePin?.lng ? activePin.lng : primaryOrder.customer.lng}`}
                               target="_blank"
                               rel="noopener noreferrer"
                               style={{
@@ -2519,6 +2627,36 @@ export default function DeliveryDashboard() {
             </Button>
           </div>
         </Modal>
+      )}
+
+      {/* -------------------------------------------------------------------
+          RIDER DROP POINT MODAL (Part B)
+      ------------------------------------------------------------------- */}
+      {dropPointModalOpen && primaryOrder && (
+        <RiderDropPointModal
+          open={dropPointModalOpen}
+          order={primaryOrder}
+          initialPin={activePin}
+          onClose={() => setDropPointModalOpen(false)}
+          onPinSaved={(savedPin) => {
+            setActivePin(savedPin);
+            fetchOrderPins();
+          }}
+        />
+      )}
+
+      {/* -------------------------------------------------------------------
+          RIDER ADDRESS DIFFICULTY / ISSUE MODAL (Part B)
+      ------------------------------------------------------------------- */}
+      {addressIssueModalOpen && primaryOrder && (
+        <RiderAddressIssueModal
+          open={addressIssueModalOpen}
+          order={primaryOrder}
+          onClose={() => setAddressIssueModalOpen(false)}
+          onIssueReported={() => {
+            fetchOrderPins();
+          }}
+        />
       )}
 
       {/* -------------------------------------------------------------------

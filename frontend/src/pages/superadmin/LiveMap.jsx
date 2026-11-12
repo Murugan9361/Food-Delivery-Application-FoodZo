@@ -74,7 +74,13 @@ export default function LiveMap() {
             ))}
           </div>
 
-          <Button size="sm" variant="ghost" onClick={fetchMapData}>
+          <Button
+            size="sm"
+            variant="ghost"
+            data-testid="sa-map-refresh"
+            aria-label="Refresh Live Fleet Tracking Map"
+            onClick={fetchMapData}
+          >
             <RefreshCw size={14} />
           </Button>
         </div>

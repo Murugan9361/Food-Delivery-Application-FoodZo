@@ -234,9 +234,16 @@ export default function Checkout() {
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                        <strong style={{ fontSize: '0.92rem', color: isSelected ? 'var(--primary-dark)' : 'var(--ink)' }}>
-                          {addr.label}
-                        </strong>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <strong style={{ fontSize: '0.92rem', color: isSelected ? 'var(--primary-dark)' : 'var(--ink)' }}>
+                            {addr.label}
+                          </strong>
+                          {addr.has_verified_pin && (
+                            <span style={{ fontSize: '0.7rem', color: 'var(--success)', backgroundColor: 'rgba(46, 125, 50, 0.1)', padding: '1px 6px', borderRadius: 999, fontWeight: 700 }}>
+                              ✓ Verified drop point
+                            </span>
+                          )}
+                        </div>
                         {isSelected && <CheckCircle2 size={16} color="var(--primary)" />}
                       </div>
                       <div style={{ fontSize: '0.82rem', color: 'var(--muted)', lineHeight: 1.4 }}>

@@ -31,6 +31,7 @@ SUPPORTED_EVENTS = {
     'DELIVERY_OTP',
     'DELIVERY_OTP_REISSUED',
     'ORDER_DELIVERED',
+    'ADDRESS_ISSUE',
 }
 
 # Mapping of SMS/Notification event to HTML Email template
@@ -42,6 +43,7 @@ EVENT_EMAIL_TEMPLATES = {
     'DELIVERY_OTP': ('out_for_delivery', 'Your Order is Out for Delivery! Code #{code}'),
     'DELIVERY_OTP_REISSUED': ('delivery_otp_reissued', 'New Delivery Code for Order #{code}'),
     'ORDER_DELIVERED': ('order_delivered', 'Order #{code} Delivered - Enjoy your Meal!'),
+    'ADDRESS_ISSUE': ('address_issue', 'Action Required: Address Confirmation for Order #{code}'),
 }
 
 DEFAULT_SMS_TEMPLATES = {
@@ -52,6 +54,7 @@ DEFAULT_SMS_TEMPLATES = {
     'DELIVERY_OTP': "{brand}: Your delivery code for order #{code} is {otp}. Share it with your rider only on delivery. Valid 2 hrs.",
     'DELIVERY_OTP_REISSUED': "{brand}: New delivery code for order #{code}: {otp}. The old code no longer works. Share only with your rider.",
     'ORDER_DELIVERED': "{brand}: Order #{code} delivered. Thank you! Rate your order: {short_link}",
+    'ADDRESS_ISSUE': "{brand}: Your rider cannot find your address for order #{code}. Open the app to confirm your location.",
 }
 
 

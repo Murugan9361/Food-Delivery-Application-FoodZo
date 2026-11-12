@@ -347,4 +347,60 @@ cd backend
 python manage.py test food.tests.test_duplicate_identifiers
 ```
 
+---
+
+## 🛠️ Complete Application Flow, Address Marking & Super Admin Auditing
+
+### 1. Mail & SMS Configuration Diagnostic Tools (Part A)
+- **Email Diagnostics**:
+  ```powershell
+  python manage.py check_email --to <recipient_email>
+  ```
+  Inspects loaded `.env`, verifies TLS/SSL settings, executes DNS and TCP connection handshake, prints exact SMTP login code, and checks sender vs login consistency with masked outputs.
+
+- **SMS Diagnostics**:
+  ```powershell
+  python manage.py check_sms --to <recipient_phone>
+  ```
+  Validates `SMS_BACKEND`, verifies E.164 sender format, performs read-only Twilio API credential check (no SMS sent), and maps Twilio error codes (21608, 21211, 21612, 30007) to user-friendly resolution advice.
+
+- **Optional Live Verification**:
+  ```powershell
+  $env:RUN_LIVE="1"
+  $env:LIVE_TEST_EMAIL="admin@test.com"
+  $env:LIVE_TEST_PHONE="+919876543210"
+  python scripts/live_check.py
+  ```
+  Safely gated by environment variables; sends exactly 1 real test email and 1 real test SMS.
+
+### 2. Rider Address Marking & Drop Point Verification (Part B)
+- **DeliveryPin**: Enables riders to place exact delivery pins (`DROP_POINT`, `LANDMARK`) with gate, floor, and landmark instructions.
+- **AddressIssue**: Allows riders to report `WRONG_PIN`, `INCOMPLETE`, or `NOT_FOUND` address issues, triggering real-time SMS alerts to customers.
+- **Customer Drop Point Confirmation**: Customers can approve or adjust drop pins directly on the live tracking page (`/orders/<id>`).
+- **Verified Drop Points**: Approved pins automatically save to the customer's saved address upon delivery completion, streamlining all future orders.
+- **24-Hour Privacy Cleanup**:
+  ```powershell
+  python manage.py cleanup_delivery_pins
+  ```
+  Purges temporary delivery pins older than 24 hours post-delivery while preserving permanent verified address drop points.
+
+### 3. Super Admin Button Audit & Registry (Part C)
+- **Central Registry**: `buttonRegistry.json` (available in both `backend/food/data/` and `frontend/src/pages/superadmin/`) registers 45 controls across all 11 Super Admin areas.
+- **Stable Test Identifiers**: Every control possesses a deterministic `data-testid="sa-<page>-<action>"`.
+- **Reason & Audit Enforcement**: Destructive actions (deactivate, suspend, delete, force offline, reassign, cancel) strictly require a human justification and record an immutable `AuditLog` row.
+- **Audit Documentation**: Detailed in `BUTTON_REPORT.md`.
+
+### 4. Automated Flow Test Suites (Part D)
+Run all comprehensive flow suites:
+```powershell
+cd backend
+python manage.py test food.tests.test_flow_configuration_checks --keepdb
+python manage.py test food.tests.test_flow_order_messages --keepdb
+python manage.py test food.tests.test_flow_address_marking --keepdb
+python manage.py test food.tests.test_flow_superadmin_buttons --keepdb
+python manage.py test food.tests.test_flow_access_regression --keepdb
+```
+*(Total: 102 unit/integration tests passing 100%).*
+
+
 

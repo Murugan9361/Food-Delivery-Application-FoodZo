@@ -87,7 +87,8 @@ from food.views.superadmin_user_views import (
     SuperAdminUserRestoreView, SuperAdminUserHardDeleteView,
     SuperAdminUserTrashListView as SuperAdminUserTrashView, SuperAdminUserBulkActionView,
     SuperAdminUserImportCsvView, SuperAdminUserReleaseIdentifiersView,
-    SuperAdminUserAvailabilityView
+    SuperAdminUserAvailabilityView, SuperAdminUserToggleActiveView,
+    SuperAdminUserExportView
 )
 from food.views.rider_board_views import (
     SuperAdminOrderRidersView, OwnerOrderRidersView,
@@ -95,9 +96,20 @@ from food.views.rider_board_views import (
     SuperAdminRiderPhoneRevealView, SuperAdminNotifyAllRidersView
 )
 from food.views.webhook_views import TwilioStatusWebhookView
+from food.views.address_pin_views import (
+    RiderOrderPinsView,
+    RiderPinDetailView,
+    RiderAddressIssueView,
+    CustomerOrderPinsView,
+    CustomerPinResponseView,
+    SuperAdminOrderAddressIssuesView,
+    SuperAdminResolveAddressIssueView,
+)
 from food.views.superadmin_notification_views import (
     SuperAdminSmsStatusView,
     SuperAdminSendTestSmsView,
+    SuperAdminEmailStatusView,
+    SuperAdminSendTestEmailView,
     SuperAdminNotificationLogsView,
     SuperAdminNotificationLogsExportView,
     SuperAdminNotificationResendView,
@@ -213,6 +225,17 @@ urlpatterns = [
     path('customer/orders/<int:pk>/messages/', CustomerOrderMessagesView.as_view(), name='customer-order-messages'),
     path('customer/orders/<int:pk>/call/', CustomerCallProxyView.as_view(), name='customer-call-proxy'),
     path('orders/<int:pk>/call/', CustomerCallProxyView.as_view(), name='orders-call-proxy'),
+
+    # Rider Drop Point Pins & Address Issues (Part B)
+    path('rider/orders/<int:order_id>/pins/', RiderOrderPinsView.as_view(), name='rider-order-pins'),
+    path('pins/<int:pin_id>/', RiderPinDetailView.as_view(), name='rider-pin-detail'),
+    path('pins/', RiderOrderPinsView.as_view(), name='rider-pins-list'),
+    path('rider/orders/<int:order_id>/address-issue/', RiderAddressIssueView.as_view(), name='rider-address-issue'),
+    path('orders/<int:order_id>/pins/', CustomerOrderPinsView.as_view(), name='customer-order-pins'),
+    path('orders/<int:order_id>/pin-response/', CustomerPinResponseView.as_view(), name='customer-pin-response'),
+    path('superadmin/orders/<int:pk>/address-issues/', SuperAdminOrderAddressIssuesView.as_view(), name='superadmin-order-address-issues'),
+    path('superadmin/orders/<int:pk>/address-issues/<int:issue_id>/resolve/', SuperAdminResolveAddressIssueView.as_view(), name='superadmin-resolve-address-issue'),
+    path('superadmin/address-issues/<int:pk>/resolve/', SuperAdminResolveAddressIssueView.as_view(), name='superadmin-resolve-address-issue-direct'),
 
     # SuperAdmin Deposit & Settings for Rider
     path('superadmin/riders/<int:pk>/record-deposit/', SuperAdminRecordDepositView.as_view(), name='superadmin-record-deposit'),
@@ -336,12 +359,14 @@ urlpatterns = [
     path('superadmin/users/', SuperAdminUserListCreateView.as_view(), name='superadmin-users-list-create'),
     path('superadmin/users/availability/', SuperAdminUserAvailabilityView.as_view(), name='superadmin-user-availability'),
     path('superadmin/users/bulk/', SuperAdminUserBulkActionView.as_view(), name='superadmin-users-bulk'),
+    path('superadmin/users/export/', SuperAdminUserExportView.as_view(), name='superadmin-users-export'),
     path('superadmin/users/import-csv/', SuperAdminUserImportCsvView.as_view(), name='superadmin-users-import-csv'),
     path('superadmin/users/trash/', SuperAdminUserTrashView.as_view(), name='superadmin-users-trash'),
     path('superadmin/users/<int:pk>/', SuperAdminUserDetailView.as_view(), name='superadmin-user-detail'),
     path('superadmin/users/<int:pk>/reset-password/', SuperAdminUserResetPasswordView.as_view(), name='superadmin-user-reset-password'),
     path('superadmin/users/<int:pk>/deactivate/', SuperAdminUserDeactivateView.as_view(), name='superadmin-user-deactivate'),
     path('superadmin/users/<int:pk>/reactivate/', SuperAdminUserReactivateView.as_view(), name='superadmin-user-reactivate'),
+    path('superadmin/users/<int:pk>/toggle-active/', SuperAdminUserToggleActiveView.as_view(), name='superadmin-user-toggle-active'),
     path('superadmin/users/<int:pk>/force-logout/', SuperAdminUserForceLogoutView.as_view(), name='superadmin-user-force-logout'),
     path('superadmin/users/<int:pk>/restore/', SuperAdminUserRestoreView.as_view(), name='superadmin-user-restore'),
     path('superadmin/users/<int:pk>/release-identifiers/', SuperAdminUserReleaseIdentifiersView.as_view(), name='superadmin-user-release-identifiers'),
@@ -384,9 +409,15 @@ urlpatterns = [
     # Public Signed Tracking Link
     path('t/<str:token>/', TrackingLinkResolveView.as_view(), name='tracking-link-resolve'),
 
-    # Superadmin SMS Status & Test
+    # Superadmin Email & SMS Status & Test
+    path('superadmin/email/status/', SuperAdminEmailStatusView.as_view(), name='superadmin-email-status'),
+    path('superadmin/email/send-test/', SuperAdminSendTestEmailView.as_view(), name='superadmin-email-send-test'),
     path('superadmin/sms/status/', SuperAdminSmsStatusView.as_view(), name='superadmin-sms-status'),
     path('superadmin/sms/send-test/', SuperAdminSendTestSmsView.as_view(), name='superadmin-sms-send-test'),
+    path('superadmin/settings/email-status/', SuperAdminEmailStatusView.as_view(), name='superadmin-settings-email-status'),
+    path('superadmin/settings/send-test-email/', SuperAdminSendTestEmailView.as_view(), name='superadmin-settings-email-send-test'),
+    path('superadmin/settings/sms-status/', SuperAdminSmsStatusView.as_view(), name='superadmin-settings-sms-status'),
+    path('superadmin/settings/send-test-sms/', SuperAdminSendTestSmsView.as_view(), name='superadmin-settings-sms-send-test'),
 
     # Superadmin Unified Notification Logs
     path('superadmin/notifications/logs/', SuperAdminNotificationLogsView.as_view(), name='superadmin-notification-logs'),
@@ -400,4 +431,18 @@ urlpatterns = [
     path('superadmin/sms/templates/', SuperAdminSmsTemplateListView.as_view(), name='superadmin-sms-templates'),
     path('superadmin/sms/templates/<str:event>/', SuperAdminSmsTemplateDetailView.as_view(), name='superadmin-sms-template-detail'),
     path('superadmin/sms/templates/<str:event>/restore/', SuperAdminSmsTemplateDetailView.as_view(), name='superadmin-sms-template-restore'),
+
+    # Superadmin Button Tour & Registry Route Aliases
+    path('superadmin/live-map/', SuperAdminMapView.as_view(), name='superadmin-live-map-alias'),
+    path('superadmin/audit-logs/', SuperAdminAuditLogView.as_view(), name='superadmin-audit-logs-alias'),
+    path('superadmin/audit-logs/export/', SuperAdminExportAuditView.as_view(), name='superadmin-audit-logs-export-alias'),
+    path('superadmin/notification-logs/', SuperAdminNotificationLogsView.as_view(), name='superadmin-notification-logs-alias'),
+    path('superadmin/notification-logs/<str:channel>/', SuperAdminNotificationLogsView.as_view(), name='superadmin-notification-logs-chan-alias'),
+    path('superadmin/notification-logs/<str:channel>/<int:log_id>/retry/', SuperAdminNotificationResendView.as_view(), name='superadmin-notification-retry-alias'),
+    path('superadmin/notification-logs/<int:pk>/retry/', SuperAdminEmailLogResendView.as_view(), name='superadmin-notification-log-retry-pk-alias'),
+    path('superadmin/customers/<int:pk>/wallet-adjust/', SuperAdminCustomerWalletAdjustView.as_view(), name='superadmin-customer-wallet-adjust-alias'),
+    path('superadmin/customers/<int:pk>/suspend/', SuperAdminCustomerBlockView.as_view(), name='superadmin-customer-suspend-alias'),
+    path('superadmin/alerts/<int:pk>/dismiss/', SuperAdminAlertAcknowledgeView.as_view(), name='superadmin-alert-dismiss-alias'),
+    path('superadmin/settings/retention/', SuperAdminPlatformSettingsView.as_view(), name='superadmin-settings-retention-alias'),
+    path('superadmin/restaurants/<int:pk>/toggle-status/', SuperAdminRestaurantForceOpenView.as_view(), name='superadmin-restaurant-toggle-status-alias'),
 ]

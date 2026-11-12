@@ -69,7 +69,14 @@ export default function AuditLog() {
           <Button variant="outline" size="sm" icon={<RefreshCw size={14} />} onClick={fetchLogs} disabled={loading}>
             Refresh
           </Button>
-          <Button variant="primary" size="sm" icon={<Download size={14} />} onClick={handleExportCSV}>
+          <Button
+            variant="primary"
+            size="sm"
+            data-testid="sa-audit-export"
+            aria-label="Export Audit Logs CSV"
+            icon={<Download size={14} />}
+            onClick={handleExportCSV}
+          >
             Export CSV
           </Button>
         </div>
@@ -77,6 +84,8 @@ export default function AuditLog() {
 
       <Card style={{ padding: '0.85rem 1rem' }}>
         <Input
+          data-testid="sa-audit-search"
+          aria-label="Search Audit Trail"
           placeholder="Search by action, administrator, reason, or target type..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}

@@ -153,6 +153,8 @@ export default function SuperAdminLayout({ children }) {
             <button
               onClick={handleLogout}
               title="Sign Out"
+              data-testid="sa-nav-logout"
+              aria-label="Sign Out Super Admin"
               style={{
                 background: 'none',
                 border: 'none',
@@ -268,6 +270,8 @@ export default function SuperAdminLayout({ children }) {
             {/* Theme Toggle */}
             <button
               onClick={toggleTheme}
+              data-testid="sa-nav-theme-toggle"
+              aria-label="Toggle Theme"
               style={{
                 background: 'none',
                 border: '1px solid var(--border)',

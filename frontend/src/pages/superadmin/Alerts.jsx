@@ -64,7 +64,15 @@ export default function Alerts() {
             Real-time automated alerts for stuck orders, unassigned kitchen orders, offline riders, and OTP lockouts.
           </p>
         </div>
-        <Button variant="outline" size="sm" icon={<RefreshCw size={14} />} onClick={fetchAlerts} disabled={loading}>
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid="sa-alerts-refresh"
+          aria-label="Refresh Alerts Feed"
+          icon={<RefreshCw size={14} />}
+          onClick={fetchAlerts}
+          disabled={loading}
+        >
           Refresh
         </Button>
       </div>
@@ -132,6 +140,8 @@ export default function Alerts() {
                   <Button
                     variant="outline"
                     size="sm"
+                    data-testid="sa-alerts-dismiss"
+                    aria-label="Acknowledge or Dismiss Alert"
                     onClick={() => {
                       setSelectedAlert(a);
                       setActionType('acknowledge');
@@ -144,6 +154,8 @@ export default function Alerts() {
                   <Button
                     variant="primary"
                     size="sm"
+                    data-testid="sa-alerts-resolve"
+                    aria-label="Resolve System Alert"
                     onClick={() => {
                       setSelectedAlert(a);
                       setActionType('resolve');

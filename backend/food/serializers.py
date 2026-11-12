@@ -491,9 +491,18 @@ class CouponSerializer(serializers.ModelSerializer):
 
 
 class AddressSerializer(serializers.ModelSerializer):
+    has_verified_pin = serializers.SerializerMethodField()
+
     class Meta:
         model = Address
-        fields = ['id', 'label', 'address_line', 'landmark', 'lat', 'lng', 'is_default']
+        fields = [
+            'id', 'label', 'address_line', 'landmark', 'lat', 'lng', 'is_default',
+            'verified_pin_lat', 'verified_pin_lng', 'verified_pin_note', 'verified_at',
+            'has_verified_pin'
+        ]
+
+    def get_has_verified_pin(self, obj):
+        return bool(obj.verified_pin_lat is not None and obj.verified_pin_lng is not None)
 
 
 class OrderItemSerializer(serializers.ModelSerializer):

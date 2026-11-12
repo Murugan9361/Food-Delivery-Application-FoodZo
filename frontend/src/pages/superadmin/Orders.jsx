@@ -23,6 +23,8 @@ export default function Orders() {
   const [orderDetails, setOrderDetails] = useState(null);
   const [orderTimeline, setOrderTimeline] = useState([]);
   const [orderNotifications, setOrderNotifications] = useState({ sms_logs: [], email_logs: [] });
+  const [addressIssues, setAddressIssues] = useState([]);
+  const [resolvingIssueId, setResolvingIssueId] = useState(null);
 
   // Trace Flow State
   const [traceModalOpen, setTraceModalOpen] = useState(false);
@@ -104,6 +106,31 @@ export default function Orders() {
       setOrderNotifications(notifRes.data || { sms_logs: [], email_logs: [] });
     } catch {
       setOrderNotifications({ sms_logs: [], email_logs: [] });
+    }
+
+    try {
+      const issueRes = await api.get(`superadmin/orders/${order.id}/address-issues/`);
+      setAddressIssues(issueRes.data || []);
+    } catch {
+      setAddressIssues([]);
+    }
+  };
+
+  const handleResolveAddressIssue = async (issueId) => {
+    const reason = window.prompt('Enter reason for resolving this address issue:');
+    if (!reason || !reason.trim()) return;
+    setResolvingIssueId(issueId);
+    try {
+      await api.patch(`superadmin/address-issues/${issueId}/resolve/`, { reason: reason.trim() });
+      toast.success('Address issue resolved.');
+      if (selectedOrder?.id) {
+        const issueRes = await api.get(`superadmin/orders/${selectedOrder.id}/address-issues/`);
+        setAddressIssues(issueRes.data || []);
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to resolve address issue.');
+    } finally {
+      setResolvingIssueId(null);
     }
   };
 
@@ -267,6 +294,8 @@ export default function Orders() {
       <Card style={{ padding: '0.85rem 1rem', display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
         <div style={{ flex: 1, minWidth: 200, position: 'relative' }}>
           <Input
+            data-testid="sa-orders-search"
+            aria-label="Search orders"
             placeholder="Search order ID, customer, restaurant, rider..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -370,12 +399,26 @@ export default function Orders() {
                       <td style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', gap: '0.35rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                           {/* Trace Button */}
-                          <Button variant="outline" size="sm" onClick={() => openOrderTrace(o)} title="Inspect 10-hop delivery trace">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            data-testid="sa-orders-trace"
+                            aria-label="Inspect Flow Trace"
+                            onClick={() => openOrderTrace(o)}
+                            title="Inspect 10-hop delivery trace"
+                          >
                             Trace
                           </Button>
 
                           {/* Timeline Button */}
-                          <Button variant="outline" size="sm" onClick={() => openOrderDetails(o)} title="View events and notification logs">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            data-testid="sa-orders-timeline"
+                            aria-label="Open Order Timeline Modal"
+                            onClick={() => openOrderDetails(o)}
+                            title="View events and notification logs"
+                          >
                             Timeline
                           </Button>
 
@@ -399,6 +442,8 @@ export default function Orders() {
                               <Button
                                 variant="outline"
                                 size="sm"
+                                data-testid="sa-orders-reassign"
+                                aria-label="Reassign Order Rider"
                                 icon={<Bike size={12} />}
                                 onClick={() => openReassignModal(o)}
                                 title={hasRider ? 'Reassign order to a different rider' : 'Assign an active approved rider'}
@@ -410,6 +455,8 @@ export default function Orders() {
                               <Button
                                 variant="outline"
                                 size="sm"
+                                data-testid="sa-orders-force-complete"
+                                aria-label="Advance or Force Complete Order"
                                 onClick={() => {
                                   setSelectedOrder(o);
                                   setActionType('force-status');
@@ -430,6 +477,8 @@ export default function Orders() {
                               <Button
                                 variant="danger"
                                 size="sm"
+                                data-testid="sa-orders-cancel"
+                                aria-label="Force Cancel Order"
                                 onClick={() => {
                                   setSelectedOrder(o);
                                   setActionType('cancel');
@@ -571,6 +620,78 @@ export default function Orders() {
                       <span style={{ fontSize: '0.7rem', padding: '1px 5px', borderRadius: 4, fontWeight: 700, backgroundColor: e.status === 'SENT' || e.status === 'DELIVERED' ? 'rgba(27,166,114,0.15)' : 'rgba(225,29,72,0.15)', color: e.status === 'SENT' || e.status === 'DELIVERED' ? 'var(--success)' : '#E11D48' }}>
                         {e.status}
                       </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Address Issues Tab / Section (Part B) */}
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: '0.5rem' }}>
+                <MapPin size={14} color="var(--warning)" />
+                <h4 style={{ fontSize: '0.85rem', fontWeight: 800, margin: 0 }}>Rider Address Difficulties:</h4>
+              </div>
+
+              {addressIssues.length === 0 ? (
+                <p style={{ color: 'var(--muted)', fontSize: '0.8rem', margin: 0 }}>No address difficulties reported.</p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                  {addressIssues.map((iss) => (
+                    <div
+                      key={iss.id}
+                      style={{
+                        padding: '0.5rem 0.75rem',
+                        backgroundColor: 'var(--bg)',
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid var(--border)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontWeight: 700, fontSize: '0.8rem', color: 'var(--danger)' }}>
+                          ⚠️ {iss.type}: {iss.rider_username}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: '0.7rem',
+                            fontWeight: 800,
+                            padding: '1px 6px',
+                            borderRadius: 4,
+                            backgroundColor: iss.status === 'ADMIN_RESOLVED' ? 'rgba(27,166,114,0.15)' :
+                                             iss.status === 'CUSTOMER_RESPONDED' ? 'rgba(37,99,235,0.15)' : 'rgba(225,29,72,0.15)',
+                            color: iss.status === 'ADMIN_RESOLVED' ? 'var(--success)' :
+                                   iss.status === 'CUSTOMER_RESPONDED' ? '#2563EB' : 'var(--danger)',
+                          }}
+                        >
+                          {iss.status}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--ink)' }}>
+                        {iss.note}
+                      </div>
+                      {iss.corrected_lat && iss.corrected_lng && (
+                        <div style={{ fontSize: '0.72rem', color: 'var(--muted)' }}>
+                          Corrected pin suggested: {iss.corrected_lat}, {iss.corrected_lng}
+                        </div>
+                      )}
+                      {iss.status !== 'ADMIN_RESOLVED' && (
+                        <div style={{ marginTop: 4 }}>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            data-testid="sa-orders-resolve-address-issue"
+                            aria-label="Resolve Rider Address Difficulty"
+                            loading={resolvingIssueId === iss.id}
+                            onClick={() => handleResolveAddressIssue(iss.id)}
+                            style={{ fontSize: '0.72rem', padding: '2px 8px' }}
+                          >
+                            Mark Resolved
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

@@ -26,7 +26,129 @@ from food.notifications.service import (
     render_sms_body,
     _dispatch_single_sms,
 )
-from food.email_service import _deliver_email_log
+from food.email_service import _deliver_email_log, send_email_async
+from django.core.validators import validate_email
+from django.core.exceptions import ValidationError
+
+
+def mask_email_address(email_str: str) -> str:
+    """Mask email address for audit and display."""
+    if not email_str or '@' not in str(email_str):
+        return str(email_str or '')
+    u, d = str(email_str).split('@', 1)
+    if len(u) <= 2:
+        return u[:1] + '***@' + d
+    return u[:2] + '***' + u[-1:] + '@' + d
+
+
+class SuperAdminTestEmailThrottle(UserRateThrottle):
+    rate = '3/hour'
+    scope = 'test_email'
+
+
+class SuperAdminEmailStatusView(APIView):
+    """
+    GET /api/superadmin/email/status/
+    Returns Email backend configuration, masked credentials, and real delivery status.
+    """
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        backend = getattr(settings, 'EMAIL_BACKEND', '')
+        host = getattr(settings, 'EMAIL_HOST', '')
+        port = getattr(settings, 'EMAIL_PORT', 587)
+        user = getattr(settings, 'EMAIL_HOST_USER', '')
+        use_tls = getattr(settings, 'EMAIL_USE_TLS', False)
+        use_ssl = getattr(settings, 'EMAIL_USE_SSL', False)
+        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', '')
+
+        is_smtp = 'smtp' in backend.lower()
+        is_console = 'console' in backend.lower()
+        is_locmem = 'locmem' in backend.lower()
+
+        if is_smtp:
+            status_label = "Delivering via SMTP"
+        elif is_console:
+            status_label = "Console only: NOT delivered"
+        elif is_locmem:
+            status_label = "In-memory: Locmem (Testing only)"
+        else:
+            status_label = f"Active Backend: {backend}"
+
+        is_configured = bool(host and (is_console or is_locmem or user))
+
+        return Response({
+            'backend': backend,
+            'status_label': status_label,
+            'host': host,
+            'port': port,
+            'use_tls': use_tls,
+            'use_ssl': use_ssl,
+            'user_masked': mask_email_address(user),
+            'default_from_email': from_email,
+            'configured': is_configured,
+        })
+
+
+class SuperAdminSendTestEmailView(APIView):
+    """
+    POST /api/superadmin/email/send-test/
+    Dispatches an audited test Email.
+    Rate limited to 3 per hour. Requires confirm: True.
+    """
+    permission_classes = [IsSuperAdmin]
+    throttle_classes = [SuperAdminTestEmailThrottle]
+
+    def post(self, request):
+        to_email = request.data.get('email', '').strip()
+        confirmed = request.data.get('confirmed', False) or request.data.get('confirm', False)
+
+        if not to_email:
+            return Response({'detail': 'Email address is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not confirmed:
+            return Response({'detail': 'Confirmation is required before sending a test email.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            validate_email(to_email)
+        except ValidationError:
+            return Response({'detail': 'Invalid email address format.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        masked_to = mask_email_address(to_email)
+
+        # Dispatch email
+        try:
+            email_log = send_email_async(
+                to_email=to_email,
+                template_name='test_email',
+                subject='FoodZo Platform Test Email',
+                context={
+                    'message': 'This is an administrative diagnostic test email from the FoodZo Platform Central Settings.',
+                    'admin_user': request.user.username,
+                },
+                user=request.user,
+                is_security=True,
+                sync=True,
+            )
+            is_sent = bool(email_log and email_log.status == 'SENT')
+        except Exception as exc:
+            return Response({'detail': f'Email dispatch failed: {exc}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        # Audit log
+        log_admin_action(
+            request,
+            'SEND_TEST_EMAIL',
+            'EmailLog',
+            getattr(email_log, 'id', 0),
+            {},
+            {'to_email': masked_to, 'status': getattr(email_log, 'status', 'SENT')},
+            f'Sent test email to {masked_to}'
+        )
+
+        return Response({
+            'detail': f'Test email dispatched to {masked_to} successfully.',
+            'status': getattr(email_log, 'status', 'SENT'),
+            'log_id': getattr(email_log, 'id', None),
+        })
 
 TWILIO_ERROR_HINTS = {
     '21608': 'Unverified trial number. Twilio trial accounts can only message verified caller IDs. Add this number in Twilio Console > Verified Caller IDs.',

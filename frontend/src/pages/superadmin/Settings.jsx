@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Settings as SettingsIcon, Save, RefreshCw, DollarSign, Percent,
   ShieldCheck, Smartphone, Send, AlertTriangle, CheckCircle2,
-  FileText, RotateCcw, Lock
+  FileText, RotateCcw, Lock, Mail
 } from 'lucide-react';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
@@ -32,6 +32,13 @@ export default function Settings() {
   const [testPhone, setTestPhone] = useState('');
   const [testMessage, setTestMessage] = useState('This is a test notification from FoodZo super admin central.');
   const [sendingTest, setSendingTest] = useState(false);
+
+  // Email Gateway State
+  const [emailStatus, setEmailStatus] = useState(null);
+  const [emailLoading, setEmailLoading] = useState(false);
+  const [testEmailModalOpen, setTestEmailModalOpen] = useState(false);
+  const [testEmailAddress, setTestEmailAddress] = useState('');
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
 
   // Template Editor State
   const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
@@ -80,9 +87,22 @@ export default function Settings() {
     }
   };
 
+  const fetchEmailStatus = async () => {
+    try {
+      setEmailLoading(true);
+      const res = await api.get('superadmin/email/status/');
+      setEmailStatus(res.data);
+    } catch {
+      // Non-blocking in dev
+    } finally {
+      setEmailLoading(false);
+    }
+  };
+
   useEffect(() => {
     fetchSettings();
     fetchSmsStatus();
+    fetchEmailStatus();
   }, []);
 
   const handleSave = async (e) => {
@@ -127,6 +147,28 @@ export default function Settings() {
       toast.error(err.response?.data?.detail || err.response?.data?.message || 'Failed to send test SMS');
     } finally {
       setSendingTest(false);
+    }
+  };
+
+  const handleSendTestEmail = async (e) => {
+    e.preventDefault();
+    if (!testEmailAddress.trim()) {
+      toast.error('Please enter a recipient email address');
+      return;
+    }
+    setSendingTestEmail(true);
+    try {
+      const res = await api.post('superadmin/email/send-test/', {
+        email: testEmailAddress.trim(),
+        confirm: true,
+      });
+      toast.success(res.data.detail || 'Test email dispatched successfully!');
+      setTestEmailModalOpen(false);
+      setTestEmailAddress('');
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to send test email');
+    } finally {
+      setSendingTestEmail(false);
     }
   };
 
@@ -264,6 +306,20 @@ export default function Settings() {
                 onChange={(e) => setSettings({ ...settings, default_dispatch_radius_km: Number(e.target.value) })}
               />
             </div>
+
+            <div>
+              <label style={{ fontSize: '0.82rem', fontWeight: 700, display: 'block', marginBottom: '0.35rem' }}>
+                Identifier Retention Policy (Days, 0 = immediate release)
+              </label>
+              <Input
+                type="number"
+                min="0"
+                max="365"
+                data-testid="sa-settings-retention-save"
+                value={settings.identifier_retention_days ?? 30}
+                onChange={(e) => setSettings({ ...settings, identifier_retention_days: Number(e.target.value) })}
+              />
+            </div>
           </div>
 
           <div style={{ borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>
@@ -281,6 +337,8 @@ export default function Settings() {
             <Button
               type="submit"
               variant="primary"
+              data-testid="sa-settings-save"
+              aria-label="Save Platform Settings"
               icon={<Save size={14} />}
               disabled={saving || !reason.trim()}
             >
@@ -320,6 +378,8 @@ export default function Settings() {
             <Button
               variant="primary"
               size="sm"
+              data-testid="sa-settings-send-test-sms"
+              aria-label="Send Test SMS"
               icon={<Send size={14} />}
               onClick={() => setTestModalOpen(true)}
             >
@@ -380,6 +440,78 @@ export default function Settings() {
         </div>
       </Card>
 
+      {/* Email SMTP Gateway Configuration Card */}
+      <Card style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ width: 36, height: 36, borderRadius: 'var(--radius-md)', backgroundColor: 'rgba(37, 99, 235, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Mail size={20} color="#2563EB" />
+            </div>
+            <div>
+              <h3 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0 }}>Email SMTP Gateway Integration</h3>
+              <p style={{ color: 'var(--muted)', fontSize: '0.82rem', margin: '0.15rem 0 0' }}>
+                Transactional email delivery for customer verification OTPs, order receipts, and admin alerts.
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <Button
+              variant="primary"
+              size="sm"
+              data-testid="sa-settings-send-test-email"
+              aria-label="Send Test Email"
+              icon={<Send size={14} />}
+              onClick={() => setTestEmailModalOpen(true)}
+            >
+              Send Test Email
+            </Button>
+          </div>
+        </div>
+
+        {/* Email Status Grid */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', backgroundColor: 'var(--bg)', padding: '1rem', borderRadius: 'var(--radius-md)' }}>
+          <div>
+            <span style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Delivery Engine:</span>
+            <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+              <span
+                style={{
+                  fontSize: '0.72rem',
+                  padding: '2px 8px',
+                  borderRadius: 4,
+                  fontWeight: 800,
+                  backgroundColor: emailStatus?.status_label?.includes('SMTP') ? 'rgba(27, 166, 114, 0.15)' : 'rgba(225, 29, 72, 0.15)',
+                  color: emailStatus?.status_label?.includes('SMTP') ? 'var(--success)' : '#E11D48',
+                }}
+              >
+                {emailStatus?.status_label || 'Detecting backend...'}
+              </span>
+            </div>
+          </div>
+
+          <div>
+            <span style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>SMTP Host & Port:</span>
+            <div style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '0.85rem', marginTop: 2 }}>
+              {emailStatus?.host || 'localhost'}:{emailStatus?.port || 587} {emailStatus?.use_tls ? '(TLS)' : emailStatus?.use_ssl ? '(SSL)' : ''}
+            </div>
+          </div>
+
+          <div>
+            <span style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Authenticated User:</span>
+            <div style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '0.85rem', marginTop: 2 }}>
+              {emailStatus?.user_masked || '<unauthenticated>'}
+            </div>
+          </div>
+
+          <div>
+            <span style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Default Sender (From):</span>
+            <div style={{ fontFamily: 'monospace', fontSize: '0.78rem', color: 'var(--ink)', wordBreak: 'break-all', marginTop: 2 }}>
+              {emailStatus?.default_from_email || 'FoodZo <noreply@foodzo.com>'}
+            </div>
+          </div>
+        </div>
+      </Card>
+
       {/* Send Test SMS Modal */}
       {testModalOpen && (
         <Modal
@@ -422,6 +554,43 @@ export default function Settings() {
               </Button>
               <Button variant="primary" size="sm" type="submit" loading={sendingTest} disabled={!testPhone.trim() || sendingTest}>
                 Send Test SMS
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Send Test Email Modal */}
+      {testEmailModalOpen && (
+        <Modal
+          open={true}
+          onClose={() => setTestEmailModalOpen(false)}
+          title="Send Test Email Notification"
+        >
+          <form onSubmit={handleSendTestEmail} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div style={{ backgroundColor: 'rgba(59, 130, 246, 0.08)', padding: '0.75rem', borderRadius: 'var(--radius-md)', fontSize: '0.78rem', color: 'var(--ink)' }}>
+              <strong>Rate Limiting:</strong> Super administrators are limited to a maximum of <strong>3 test email dispatches per hour</strong> to prevent SMTP provider throttling.
+            </div>
+
+            <div>
+              <label style={{ fontSize: '0.82rem', fontWeight: 700, display: 'block', marginBottom: '0.35rem' }}>
+                Recipient Email Address:
+              </label>
+              <Input
+                type="email"
+                placeholder="e.g. admin@example.com"
+                value={testEmailAddress}
+                onChange={(e) => setTestEmailAddress(e.target.value)}
+                autoFocus
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
+              <Button variant="outline" size="sm" type="button" onClick={() => setTestEmailModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button variant="primary" size="sm" type="submit" loading={sendingTestEmail} disabled={!testEmailAddress.trim() || sendingTestEmail}>
+                Send Test Email
               </Button>
             </div>
           </form>

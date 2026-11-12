@@ -8,7 +8,7 @@ from django.conf import settings
 from datetime import timedelta
 from decimal import Decimal
 
-from ..models import Order, OrderEvent, DeliveryOffer, Notification, Payout
+from ..models import Order, OrderEvent, DeliveryOffer, Notification, Payout, Address
 from ..serializers import DeliveryOrderSerializer
 from ..permissions import IsDeliveryPartner
 from ..utils import validate_coordinates, haversine
@@ -81,6 +81,20 @@ def complete_order_delivery(order, rider_user=None, is_otp_bypassed=False):
             body=f'You completed order #{order.id}. Earnings credited: ₹{order.rider_payout}.',
             order=order,
         )
+
+    # TC1057: Save verified drop point to customer Address upon customer approval + successful delivery
+    try:
+        approved_pin = order.delivery_pins.filter(customer_status='APPROVED').first()
+        if approved_pin and order.user:
+            addr = Address.objects.filter(user=order.user).first()
+            if addr:
+                addr.verified_pin_lat = approved_pin.lat
+                addr.verified_pin_lng = approved_pin.lng
+                addr.verified_pin_note = approved_pin.note or approved_pin.landmark or ''
+                addr.verified_at = now
+                addr.save(update_fields=['verified_pin_lat', 'verified_pin_lng', 'verified_pin_note', 'verified_at'])
+    except Exception:
+        pass
 
 
 

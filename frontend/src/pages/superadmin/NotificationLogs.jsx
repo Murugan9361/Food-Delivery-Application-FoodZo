@@ -146,6 +146,8 @@ export default function NotificationLogs() {
 
         <select
           value={channelFilter}
+          data-testid="sa-notifications-tab"
+          aria-label="Filter Notification Channels"
           onChange={(e) => setChannelFilter(e.target.value)}
           style={{ padding: '0.55rem 0.75rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: 'var(--bg)', fontSize: '0.85rem' }}
         >
@@ -309,6 +311,8 @@ export default function NotificationLogs() {
                             <Button
                               variant="outline"
                               size="sm"
+                              data-testid="sa-notifications-retry"
+                              aria-label="Retry Notification Dispatch"
                               icon={<RotateCcw size={12} className={resendingId === log.id ? 'spin' : ''} />}
                               onClick={() => handleResend(log)}
                               disabled={resendingId === log.id}

@@ -101,6 +101,8 @@ export default function Customers() {
 
       <Card style={{ padding: '0.85rem 1rem' }}>
         <Input
+          data-testid="sa-customers-search"
+          aria-label="Search Customers"
           placeholder="Search by username, full name, or email..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -162,31 +164,58 @@ export default function Customers() {
                         </Badge>
                       </td>
                       <td style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>
-                        {c.is_blocked ? (
+                        <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'flex-end' }}>
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => {
-                              setSelectedCustomer(c);
-                              setActionType('unblock');
-                              setReason('');
+                            data-testid="sa-customers-credit-wallet"
+                            aria-label="Adjust Customer Wallet"
+                            onClick={async () => {
+                              const amount = prompt(`Enter amount to credit to ${c.username}'s wallet (₹):`, '100');
+                              if (!amount || isNaN(Number(amount))) return;
+                              const r = prompt('Audited Reason for wallet adjustment:');
+                              if (!r || !r.trim()) return toast.error('Reason required.');
+                              try {
+                                await api.post(`superadmin/customers/${c.id}/wallet-adjust/`, { amount: Number(amount), reason: r.trim() });
+                                toast.success(`Credited ₹${amount} to ${c.username}`);
+                                fetchCustomers();
+                              } catch (err) {
+                                toast.error(err.response?.data?.detail || 'Failed to adjust wallet.');
+                              }
                             }}
                           >
-                            Unblock
+                            Credit
                           </Button>
-                        ) : (
-                          <Button
-                            variant="danger"
-                            size="sm"
-                            onClick={() => {
-                              setSelectedCustomer(c);
-                              setActionType('block');
-                              setReason('');
-                            }}
-                          >
-                            Block
-                          </Button>
-                        )}
+                          {c.is_blocked ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              data-testid="sa-customers-suspend"
+                              aria-label="Unblock Customer Account"
+                              onClick={() => {
+                                setSelectedCustomer(c);
+                                setActionType('unblock');
+                                setReason('');
+                              }}
+                            >
+                              Unblock
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              data-testid="sa-customers-suspend"
+                              aria-label="Suspend Customer Account"
+                              onClick={() => {
+                                setSelectedCustomer(c);
+                                setActionType('block');
+                                setReason('');
+                              }}
+                            >
+                              Block
+                            </Button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

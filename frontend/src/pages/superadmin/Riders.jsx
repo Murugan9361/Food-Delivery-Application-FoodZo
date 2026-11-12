@@ -10,6 +10,7 @@ import toast from 'react-hot-toast';
 export default function Riders() {
   const [riders, setRiders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
   const [filterOnline, setFilterOnline] = useState('');
   const [filterApproval, setFilterApproval] = useState('');
 
@@ -84,6 +85,22 @@ export default function Riders() {
         </div>
 
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <input
+            type="text"
+            data-testid="sa-riders-search"
+            aria-label="Search Riders"
+            placeholder="Search rider..."
+            value={search || ''}
+            onChange={(e) => setSearch && setSearch(e.target.value)}
+            style={{
+              padding: '0.45rem 0.85rem',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border)',
+              backgroundColor: 'var(--surface)',
+              color: 'var(--ink)',
+              fontSize: '0.85rem',
+            }}
+          />
           <select
             value={filterOnline}
             onChange={(e) => setFilterOnline(e.target.value)}
@@ -161,6 +178,8 @@ export default function Riders() {
                           <span>{rd.phone}</span>
                           <button
                             onClick={() => setActionModal({ open: true, type: 'REVEAL_PHONE', rider: rd })}
+                            data-testid="sa-riders-reveal-phone"
+                            aria-label="Reveal Protected Rider Phone"
                             title="Audit-logged phone unmasking"
                             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'var(--primary)' }}
                           >
@@ -188,22 +207,46 @@ export default function Riders() {
                     <td style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>
                       <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'flex-end' }}>
                         {rd.approval_status !== 'APPROVED' && (
-                          <Button size="sm" variant="success" onClick={() => setActionModal({ open: true, type: 'APPROVE', rider: rd })}>
+                          <Button
+                            size="sm"
+                            variant="success"
+                            data-testid="sa-riders-approve"
+                            aria-label="Approve Rider"
+                            onClick={() => setActionModal({ open: true, type: 'APPROVE', rider: rd })}
+                          >
                             Approve
                           </Button>
                         )}
                         {rd.approval_status === 'APPROVED' && (
-                          <Button size="sm" variant="danger" onClick={() => setActionModal({ open: true, type: 'SUSPEND', rider: rd })}>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            data-testid="sa-riders-suspend"
+                            aria-label="Suspend Rider"
+                            onClick={() => setActionModal({ open: true, type: 'SUSPEND', rider: rd })}
+                          >
                             Suspend
                           </Button>
                         )}
                         {rd.approval_status === 'SUSPENDED' && (
-                          <Button size="sm" variant="outline" onClick={() => setActionModal({ open: true, type: 'REACTIVATE', rider: rd })}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            data-testid="sa-riders-approve"
+                            aria-label="Reactivate Rider"
+                            onClick={() => setActionModal({ open: true, type: 'REACTIVATE', rider: rd })}
+                          >
                             Reactivate
                           </Button>
                         )}
                         {rd.is_online && (
-                          <Button size="sm" variant="ghost" onClick={() => setActionModal({ open: true, type: 'FORCE_OFFLINE', rider: rd })}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            data-testid="sa-riders-force-offline"
+                            aria-label="Force Rider Offline"
+                            onClick={() => setActionModal({ open: true, type: 'FORCE_OFFLINE', rider: rd })}
+                          >
                             Offline
                           </Button>
                         )}

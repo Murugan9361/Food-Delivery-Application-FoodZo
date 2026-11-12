@@ -1922,6 +1922,8 @@ class SuperAdminSettingsView(APIView):
         log_admin_action(request, 'PLATFORM_SETTINGS_UPDATE', 'PlatformSetting', 1, before, {'platform_fee': float(ps.platform_fee)}, 'Updated platform settings')
         return Response({'detail': 'Platform settings updated successfully.'})
 
+    post = patch
+
 
 class SuperAdminAnnouncementView(APIView):
     permission_classes = [IsSuperAdmin]
@@ -3475,6 +3477,8 @@ class SuperAdminPlatformSettingsView(APIView):
         ps.save()
         log_admin_action(request, 'UPDATE_SETTINGS', 'PlatformSetting', 1, before, {'updated': True}, reason)
         return self.get(request)
+
+    post = patch
 
 
 class SuperAdminIncentivePlanListCreateView(APIView):

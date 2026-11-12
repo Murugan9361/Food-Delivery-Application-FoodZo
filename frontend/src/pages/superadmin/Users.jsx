@@ -3,7 +3,7 @@ import {
   Users as UsersIcon, UserPlus, Search, Filter, Shield, ShieldAlert,
   Key, Power, RefreshCw, CheckCircle2, AlertCircle, X, ChevronRight,
   Store, Bike, User, MapPin, Eye, ExternalLink, AlertTriangle,
-  Trash2, RotateCcw, Info
+  Trash2, RotateCcw, Info, Download, Upload
 } from 'lucide-react';
 import api from '../../api';
 import toast from 'react-hot-toast';
@@ -378,6 +378,36 @@ export default function Users() {
     }
   };
 
+  const handleExportCsv = async () => {
+    try {
+      const res = await api.get('superadmin/users/export/', { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', 'users_export.csv');
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      toast.success('Users exported successfully.');
+    } catch {
+      toast.error('Failed to export users CSV.');
+    }
+  };
+
+  const handleImportCsv = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+      await api.post('superadmin/users/import-csv/', formData);
+      toast.success('Users imported successfully.');
+      fetchUsers();
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to import users CSV.');
+    }
+  };
+
   return (
     <div style={{ padding: '1.75rem', maxWidth: 1400, margin: '0 auto' }}>
       {/* Top Header */}
@@ -391,17 +421,47 @@ export default function Users() {
           </p>
         </div>
 
-        <button
-          onClick={() => setDrawerOpen(true)}
-          style={{
-            display: 'flex', alignItems: 'center', gap: '0.5rem',
-            padding: '0.65rem 1.2rem', backgroundColor: '#E11D48', color: '#fff',
-            border: 'none', borderRadius: 'var(--radius-md)', fontWeight: 700,
-            cursor: 'pointer', boxShadow: '0 4px 12px rgba(225, 29, 72, 0.25)'
-          }}
-        >
-          <UserPlus size={18} /> Create User
-        </button>
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <button
+            onClick={handleExportCsv}
+            data-testid="sa-users-export"
+            aria-label="Export Users CSV"
+            style={{
+              display: 'flex', alignItems: 'center', gap: '0.4rem',
+              padding: '0.65rem 1rem', backgroundColor: 'var(--surface)', color: 'var(--ink)',
+              border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', fontWeight: 600,
+              cursor: 'pointer', fontSize: '0.85rem'
+            }}
+          >
+            <Download size={16} /> Export CSV
+          </button>
+          <label
+            data-testid="sa-users-import"
+            aria-label="Import Users CSV"
+            style={{
+              display: 'flex', alignItems: 'center', gap: '0.4rem',
+              padding: '0.65rem 1rem', backgroundColor: 'var(--surface)', color: 'var(--ink)',
+              border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', fontWeight: 600,
+              cursor: 'pointer', fontSize: '0.85rem'
+            }}
+          >
+            <Upload size={16} /> Import CSV
+            <input type="file" accept=".csv" onChange={handleImportCsv} style={{ display: 'none' }} />
+          </label>
+          <button
+            onClick={() => setDrawerOpen(true)}
+            data-testid="sa-users-create"
+            aria-label="Open Create User Modal"
+            style={{
+              display: 'flex', alignItems: 'center', gap: '0.5rem',
+              padding: '0.65rem 1.2rem', backgroundColor: '#E11D48', color: '#fff',
+              border: 'none', borderRadius: 'var(--radius-md)', fontWeight: 700,
+              cursor: 'pointer', boxShadow: '0 4px 12px rgba(225, 29, 72, 0.25)'
+            }}
+          >
+            <UserPlus size={18} /> Create User
+          </button>
+        </div>
       </div>
 
       {/* Role Tabs */}
@@ -412,6 +472,8 @@ export default function Users() {
             <button
               key={tab.id}
               onClick={() => setSelectedRole(tab.id)}
+              data-testid="sa-users-role-filter"
+              aria-label={`Filter by ${tab.label}`}
               style={{
                 padding: '0.6rem 1rem',
                 border: 'none',
@@ -437,6 +499,8 @@ export default function Users() {
             <Search size={16} color="var(--muted)" style={{ position: 'absolute', left: 12, top: 11 }} />
             <input
               type="text"
+              data-testid="sa-users-search"
+              aria-label="Search users"
               placeholder="Search by username, name, phone, or email..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -625,6 +689,8 @@ export default function Users() {
                             <button
                               onClick={() => handleRestore(u)}
                               title="Restore account from Trash"
+                              data-testid="sa-users-restore"
+                              aria-label="Restore Soft-Deleted User"
                               style={{
                                 padding: '0.35rem 0.65rem', backgroundColor: 'rgba(16, 185, 129, 0.08)',
                                 color: '#10B981', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: 'var(--radius-sm)',
@@ -636,6 +702,8 @@ export default function Users() {
                             <button
                               onClick={() => setHardDeleteModalUser(u)}
                               title="Permanently erase record"
+                              data-testid="sa-users-permanent-delete"
+                              aria-label="Delete Permanently and Release Identifiers"
                               style={{
                                 padding: '0.35rem 0.65rem', backgroundColor: 'rgba(225, 29, 72, 0.08)',
                                 color: '#E11D48', border: '1px solid rgba(225, 29, 72, 0.25)', borderRadius: 'var(--radius-sm)',
@@ -650,6 +718,8 @@ export default function Users() {
                             {/* UPDATE: Edit profile */}
                             <button
                               onClick={() => openEditModal(u)}
+                              data-testid="sa-users-edit"
+                              aria-label="Edit User Profile"
                               style={{
                                 padding: '0.35rem 0.65rem', backgroundColor: 'transparent',
                                 border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)',
@@ -675,6 +745,8 @@ export default function Users() {
                             {u.is_active ? (
                               <button
                                 onClick={() => setDeactModalUser(u)}
+                                data-testid="sa-users-toggle-active"
+                                aria-label="Suspend or Deactivate User"
                                 style={{
                                   padding: '0.35rem 0.65rem', backgroundColor: 'rgba(225, 29, 72, 0.08)',
                                   color: '#E11D48', border: '1px solid rgba(225, 29, 72, 0.25)', borderRadius: 'var(--radius-sm)',
@@ -686,6 +758,8 @@ export default function Users() {
                             ) : (
                               <button
                                 onClick={() => handleReactivate(u)}
+                                data-testid="sa-users-toggle-active"
+                                aria-label="Reactivate User"
                                 style={{
                                   padding: '0.35rem 0.65rem', backgroundColor: 'rgba(16, 185, 129, 0.08)',
                                   color: '#10B981', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: 'var(--radius-sm)',
@@ -700,6 +774,8 @@ export default function Users() {
                             <button
                               onClick={() => setDeleteModalUser(u)}
                               title="Delete user account"
+                              data-testid="sa-users-delete"
+                              aria-label="Soft Delete User Account"
                               style={{
                                 padding: '0.35rem 0.65rem', backgroundColor: 'rgba(225, 29, 72, 0.05)',
                                 color: '#E11D48', border: '1px solid rgba(225, 29, 72, 0.2)', borderRadius: 'var(--radius-sm)',

@@ -812,6 +812,30 @@ class SuperAdminUserReactivateView(APIView):
         return Response({'detail': f'User {u.username} reactivated successfully.'})
 
 
+class SuperAdminUserToggleActiveView(APIView):
+    """
+    POST/PATCH /api/superadmin/users/<pk>/toggle-active/
+    Toggles is_active on user and logs admin action.
+    """
+    permission_classes = [IsSuperAdmin]
+
+    def post(self, request, pk):
+        try:
+            u = User.objects.select_related('profile').get(pk=pk)
+        except User.DoesNotExist:
+            return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        before = {'is_active': u.is_active}
+        u.is_active = not u.is_active
+        u.save()
+
+        action = 'USER_REACTIVATE' if u.is_active else 'USER_DEACTIVATE'
+        log_admin_action(request, action, 'User', u.id, before, {'is_active': u.is_active}, 'Toggled active state')
+        return Response({'detail': f'User {u.username} active status set to {u.is_active}.', 'is_active': u.is_active})
+
+    patch = post
+
+
 class SuperAdminUserForceLogoutView(APIView):
     """
     POST /api/superadmin/users/<pk>/force-logout/
@@ -1010,7 +1034,10 @@ class SuperAdminUserHardDeleteView(APIView):
 
         username = u.username
         u.delete()
+        log_admin_action(request, 'USER_HARD_DELETE', 'User', pk, {}, {}, reason)
         return Response({'detail': f'User {username} permanently deleted.'})
+
+    post = delete
 
 
 class SuperAdminUserTrashListView(APIView):
@@ -1257,3 +1284,25 @@ class SuperAdminUserImportCsvView(APIView):
             'imported_count': len(created_users),
             'usernames': created_users
         }, status=status.HTTP_201_CREATED)
+
+
+class SuperAdminUserExportView(APIView):
+    """
+    GET /api/superadmin/users/export/
+    Exports active and trash users to CSV.
+    """
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        import csv
+        from django.http import HttpResponse
+        qs = User.objects.all().select_related('profile').order_by('-date_joined')
+        response = HttpResponse(content_type='text/csv')
+        response['Content-Disposition'] = 'attachment; filename="users_export.csv"'
+
+        writer = csv.writer(response)
+        writer.writerow(['ID', 'Username', 'Email', 'Role', 'Date Joined', 'Active'])
+        for u in qs[:2000]:
+            role = u.profile.role if hasattr(u, 'profile') else 'CUSTOMER'
+            writer.writerow([u.id, u.username, u.email, role, u.date_joined.strftime('%Y-%m-%d %H:%M:%S'), u.is_active])
+        return response

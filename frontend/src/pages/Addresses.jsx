@@ -127,6 +127,24 @@ export default function Addresses() {
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
                   <strong style={{ fontSize: '1rem', color: 'var(--ink)' }}>{addr.label}</strong>
+                  {addr.has_verified_pin && (
+                    <span
+                      style={{
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        color: 'var(--success)',
+                        background: 'rgba(46, 125, 50, 0.1)',
+                        padding: '2px 8px',
+                        borderRadius: 999,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
+                      <CheckCircle2 size={12} />
+                      Verified drop point
+                    </span>
+                  )}
                   {addr.is_default && (
                     <span
                       style={{

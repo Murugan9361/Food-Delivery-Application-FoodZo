@@ -191,6 +191,8 @@ export default function Restaurants() {
             <Search size={15} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--muted)' }} />
             <input
               type="text"
+              data-testid="sa-restaurants-search"
+              aria-label="Search Restaurants"
               placeholder="Search partner..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -273,17 +275,35 @@ export default function Restaurants() {
                     <td style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>
                       <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'flex-end' }}>
                         {r.approval_status !== 'APPROVED' && (
-                          <Button size="sm" variant="success" onClick={() => setActionModal({ open: true, type: 'APPROVE', restaurant: r })}>
+                          <Button
+                            size="sm"
+                            variant="success"
+                            data-testid="sa-restaurants-toggle-status"
+                            aria-label="Approve Restaurant"
+                            onClick={() => setActionModal({ open: true, type: 'APPROVE', restaurant: r })}
+                          >
                             Approve
                           </Button>
                         )}
                         {r.approval_status === 'APPROVED' && (
-                          <Button size="sm" variant="danger" onClick={() => setActionModal({ open: true, type: 'SUSPEND', restaurant: r })}>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            data-testid="sa-restaurants-toggle-status"
+                            aria-label="Suspend Restaurant"
+                            onClick={() => setActionModal({ open: true, type: 'SUSPEND', restaurant: r })}
+                          >
                             Suspend
                           </Button>
                         )}
                         {r.approval_status === 'SUSPENDED' && (
-                          <Button size="sm" variant="outline" onClick={() => setActionModal({ open: true, type: 'REACTIVATE', restaurant: r })}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            data-testid="sa-restaurants-toggle-status"
+                            aria-label="Reactivate Restaurant"
+                            onClick={() => setActionModal({ open: true, type: 'REACTIVATE', restaurant: r })}
+                          >
                             Reactivate
                           </Button>
                         )}

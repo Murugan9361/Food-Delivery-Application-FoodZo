@@ -56,6 +56,11 @@ export default function TrackOrder() {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [regeneratingOtp, setRegeneratingOtp] = useState(false);
 
+  // Rider Address Marking & Drop Point State (Part B)
+  const [pins, setPins] = useState([]);
+  const [pinResponding, setPinResponding] = useState(false);
+  const latestPin = pins && pins.length > 0 ? pins[0] : null;
+
   useEffect(() => {
     if (resendCooldown <= 0) return;
     const timer = setInterval(() => {
@@ -110,6 +115,38 @@ export default function TrackOrder() {
       setChatMessages(res.data);
     } catch {}
   }, [id]);
+
+  const fetchPins = useCallback(async () => {
+    if (!id) return;
+    try {
+      const res = await api.get(`orders/${id}/pins/`);
+      setPins(res.data || []);
+    } catch {}
+  }, [id]);
+
+  const handlePinResponse = async (action, lat = null, lng = null, note = '') => {
+    if (!latestPin?.id) return;
+    setPinResponding(true);
+    try {
+      const payload = {
+        pin_id: latestPin.id,
+        action,
+      };
+      if (action === 'adjust' && lat != null && lng != null) {
+        payload.lat = lat;
+        payload.lng = lng;
+        payload.note = note;
+      }
+      const res = await api.post(`orders/${id}/pin-response/`, payload);
+      toast.success(res.data.detail || `Drop point ${action}ed!`);
+      fetchPins();
+      fetchOrder();
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to submit response');
+    } finally {
+      setPinResponding(false);
+    }
+  };
 
   const handleOpenChat = () => {
     fetchChatMessages();
@@ -168,10 +205,19 @@ export default function TrackOrder() {
         source: 'MANUAL',
         confirmed: confirmed,
       });
+      if (latestPin?.id && latestPin.customer_status === 'PENDING') {
+        api.post(`orders/${id}/pin-response/`, {
+          pin_id: latestPin.id,
+          action: 'adjust',
+          lat: pendingPin.lat,
+          lng: pendingPin.lng,
+        }).catch(() => {});
+      }
       toast.success('Delivery pin updated successfully!');
       setManualModalOpen(false);
       setConfirmDistanceModal(null);
       fetchOrder();
+      fetchPins();
     } catch (err) {
       if (err.response?.data?.requires_confirmation) {
         setConfirmDistanceModal(err.response.data.detail);
@@ -196,7 +242,8 @@ export default function TrackOrder() {
 
   useEffect(() => {
     fetchOrder();
-  }, [fetchOrder]);
+    fetchPins();
+  }, [fetchOrder, fetchPins]);
 
   const isActive = order && ACTIVE_STATUSES.includes(order.status);
   const isShareState = order && SHARE_STATUSES.includes(order.status);
@@ -205,6 +252,10 @@ export default function TrackOrder() {
   usePolling(fetchOrder, isActive ? 5000 : 15000, {
     enabled: Boolean(order && order.status !== 'DELIVERED' && order.status !== 'CANCELLED'),
     pauseWhenHidden: true,
+  });
+  usePolling(fetchPins, 5000, {
+    enabled: Boolean(order && order.status !== 'DELIVERED' && order.status !== 'CANCELLED'),
+    pauseWhenHidden: false,
   });
 
   // Stream Customer Live Location when in READY or OUT_FOR_DELIVERY
@@ -507,6 +558,85 @@ export default function TrackOrder() {
                   </div>
                 )}
               </div>
+            </div>
+          )}
+
+          {/* Part B: Rider Drop Point Confirmation Banner */}
+          {latestPin && latestPin.customer_status === 'PENDING' && (
+            <div
+              style={{
+                backgroundColor: 'rgba(255, 107, 53, 0.08)',
+                border: '2px solid var(--primary)',
+                borderRadius: 'var(--radius-lg)',
+                padding: '1.25rem 1.5rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+                boxShadow: 'var(--shadow-sm)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, color: 'var(--primary)', fontSize: '0.98rem' }}>
+                <MapPin size={20} />
+                <span>Your rider marked a drop point. Is this right?</span>
+              </div>
+              <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--ink)' }}>
+                Rider noted:{' '}
+                <strong>
+                  {[
+                    latestPin.landmark && `Landmark: ${latestPin.landmark}`,
+                    latestPin.gate && `Gate: ${latestPin.gate}`,
+                    latestPin.floor && `Floor: ${latestPin.floor}`,
+                    latestPin.note && `"${latestPin.note}"`,
+                  ].filter(Boolean).join(' • ') || 'Exact drop location specified on map'}
+                </strong>
+              </p>
+              <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  style={{ flex: 1 }}
+                  loading={pinResponding}
+                  onClick={() => handlePinResponse('approve')}
+                >
+                  Approve Drop Point
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  style={{ flex: 1 }}
+                  loading={pinResponding}
+                  onClick={() => {
+                    setPendingPin({
+                      lat: parseFloat(latestPin.lat),
+                      lng: parseFloat(latestPin.lng),
+                      address: order.address,
+                    });
+                    setManualModalOpen(true);
+                  }}
+                >
+                  Adjust Pin
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {latestPin && latestPin.customer_status === 'APPROVED' && (
+            <div
+              style={{
+                backgroundColor: 'rgba(46, 125, 50, 0.08)',
+                border: '1px solid rgba(46, 125, 50, 0.3)',
+                borderRadius: 'var(--radius-md)',
+                padding: '0.75rem 1rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                fontSize: '0.82rem',
+                color: 'var(--success)',
+                fontWeight: 700,
+              }}
+            >
+              <CheckCircle2 size={16} />
+              <span>Drop point approved! Your rider is delivering directly to your confirmed location.</span>
             </div>
           )}
 
