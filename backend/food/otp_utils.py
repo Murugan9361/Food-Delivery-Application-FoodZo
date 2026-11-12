@@ -179,6 +179,11 @@ def generate_and_set_email_otp(user_profile) -> str:
         'email_otp_hash', 'email_otp_expires_at', 'email_otp_attempts',
         'email_otp_locked_until', 'email_otp_last_sent_at'
     ])
+    if getattr(settings, 'DEBUG', False):
+        print(f"\n=======================================================")
+        print(f" [DEV EMAIL OTP] Email: {user_profile.user.email}")
+        print(f" [DEV EMAIL OTP] Code:  {plain_otp}")
+        print(f"=======================================================\n")
     return plain_otp
 
 

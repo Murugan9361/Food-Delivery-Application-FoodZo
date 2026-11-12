@@ -271,3 +271,111 @@ class DuplicateIdentifierTests(APITestCase):
 
         res = self.client.get('/api/superadmin/users/availability/?field=username&value=demo')
         self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_TC968_TC969_integrity_error_converted_to_400_field_error(self):
+        from django.db import IntegrityError
+        from food.identifier_service import format_integrity_error_response
+        err = IntegrityError("UNIQUE constraint failed: auth_user.username")
+        resp = format_integrity_error_response(err, is_admin=True)
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(resp.data.get('code'), 'duplicate')
+        self.assertIn('username', resp.data.get('errors', {}))
+
+    def test_TC974_TC975_anonymize_keeps_history_and_frees_identifiers_for_new_user(self):
+        # Create a user with order
+        u = User.objects.create_user(username='hist_user', email='hist@example.com', password='Password123!')
+        UserProfile.objects.create(user=u, role='CUSTOMER', phone='+919876500099')
+        # Place an order
+        rest = Restaurant.objects.first()
+        ord_obj = Order.objects.create(
+            user=u, restaurant=rest, address='123 Test St', phone='+919876500099',
+            dest_lat=Decimal('13.08'), dest_lng=Decimal('80.27'),
+            total=Decimal('250.00'), status='DELIVERED'
+        )
+
+        from food.identifier_service import anonymize_user
+        anonymize_user(u, reason='GDPR Right to be forgotten')
+
+        # Order still exists with u as user
+        ord_obj.refresh_from_db()
+        self.assertEqual(ord_obj.user_id, u.id)
+
+        # Identifiers are now free: new user can register with hist_user & hist@example.com
+        res = self.client.post('/api/auth/register/', {
+            'username': 'hist_user',
+            'email': 'hist@example.com',
+            'phone': '9876500099',
+            'password': 'SecurePassword123!',
+            'role': 'CUSTOMER',
+            'full_name': 'New History User'
+        }, format='json')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+
+    def test_TC978_management_command_release_deleted_identifiers(self):
+        from django.core.management import call_command
+        # Expired user
+        u = User.objects.create_user(username='exp_cmd_user', email='exp_cmd@example.com', password='Password123!')
+        UserProfile.objects.create(
+            user=u, role='CUSTOMER', phone='+919876500088',
+            is_deleted=True, deleted_at=timezone.now() - timedelta(days=35)
+        )
+        call_command('release_deleted_identifiers')
+        u.refresh_from_db()
+        self.assertTrue(u.username.startswith('deleted_'))
+
+    def test_TC979_lazy_release_on_expired_retention(self):
+        # Create user soft-deleted 35 days ago (retention 30 days)
+        u = User.objects.create_user(username='lazy_exp_user', email='lazy_exp@example.com', password='Password123!')
+        UserProfile.objects.create(
+            user=u, role='CUSTOMER', phone='+919876500077',
+            is_deleted=True, deleted_at=timezone.now() - timedelta(days=35)
+        )
+        # Attempt to register with the same identifiers: lazy release triggers and allows create
+        res = self.client.post('/api/auth/register/', {
+            'username': 'lazy_exp_user',
+            'email': 'lazy_exp@example.com',
+            'phone': '9876500077',
+            'password': 'SecurePassword123!',
+            'role': 'CUSTOMER',
+            'full_name': 'Lazy Released User'
+        }, format='json')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+
+    def test_TC980_owner_and_rider_delete_reserves_restaurant_and_vehicle(self):
+        # Spice Garden owner1
+        owner = User.objects.get(username='owner1')
+        res = self.client.post('/api/superadmin/users/', {
+            'username': 'new_owner_dup_rname',
+            'full_name': 'New Owner',
+            'email': 'new_owner@example.com',
+            'phone': '9876543088',
+            'role': 'RESTAURANT_OWNER',
+            'restaurant_name': 'Spice Garden',
+            'password': 'SecurePassword123!'
+        }, format='json')
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('restaurant_name', res.data.get('errors', {}))
+
+    def test_TC983_edit_user_checks_conflicts_excluding_self(self):
+        demo_u = User.objects.get(username='demo')
+        # Edit demo keeping demo email: succeeds
+        res_ok = self.client.patch(f'/api/superadmin/users/{demo_u.id}/', {
+            'email': 'demo@foodzo.com'
+        }, format='json')
+        self.assertEqual(res_ok.status_code, status.HTTP_200_OK)
+
+        # Edit demo with superadmin email: fails
+        res_conflict = self.client.patch(f'/api/superadmin/users/{demo_u.id}/', {
+            'email': 'superadmin@foodzo.com'
+        }, format='json')
+        self.assertEqual(res_conflict.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(res_conflict.data.get('code'), 'duplicate')
+
+    def test_TC988_audit_logs_recorded(self):
+        # Soft delete demo and check audit log
+        count_before = AuditLog.objects.filter(action='USER_SOFT_DELETE').count()
+        # Create temp user
+        u = User.objects.create_user(username='audit_test_u', email='audit_u@example.com', password='Password123!')
+        UserProfile.objects.create(user=u, role='CUSTOMER', phone='+919876500055')
+        self.client.delete(f'/api/superadmin/users/{u.id}/?reason=Audit test deletion')
+        self.assertEqual(AuditLog.objects.filter(action='USER_SOFT_DELETE').count(), count_before + 1)

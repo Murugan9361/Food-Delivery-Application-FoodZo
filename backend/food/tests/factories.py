@@ -14,16 +14,20 @@ def auth_headers(user):
     return {'HTTP_AUTHORIZATION': f'Bearer {token}'}
 
 
-def make_user(username, role='CUSTOMER', password='testpass123', is_online=True):
+def make_user(username, role='CUSTOMER', password='testpass123', is_online=True, phone=None):
     user, _ = User.objects.get_or_create(
         username=username,
         defaults={'email': f'{username}@test.com', 'first_name': username.capitalize()}
     )
     user.set_password(password)
     user.save()
+    if phone is None:
+        import hashlib
+        digits = ''.join(c for c in hashlib.md5(username.encode()).hexdigest() if c.isdigit())[:9].ljust(9, '1')
+        phone = f"9{digits}"
     UserProfile.objects.update_or_create(
         user=user,
-        defaults={'role': role, 'is_online': is_online, 'phone': '9876543210', 'is_email_verified': True}
+        defaults={'role': role, 'is_online': is_online, 'phone': phone, 'is_email_verified': True}
     )
     return user
 

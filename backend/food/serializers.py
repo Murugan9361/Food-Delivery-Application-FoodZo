@@ -59,14 +59,22 @@ class RegisterSerializer(serializers.Serializer):
     lng = serializers.FloatField(required=False, allow_null=True)
 
     def to_internal_value(self, data):
-        if hasattr(data, 'copy'):
-            data = data.copy()
+        if hasattr(data, 'dict'):
+            try:
+                data = data.dict()
+            except Exception:
+                data = dict(data)
+        elif hasattr(data, 'copy'):
+            try:
+                data = dict(data)
+            except Exception:
+                data = data.copy()
         elif isinstance(data, dict):
             data = dict(data)
         if isinstance(data, dict):
             dob = data.get('date_of_birth')
             if not dob or str(dob).strip().lower() in ('', 'null', 'undefined', 'none'):
-                data['date_of_birth'] = None
+                data.pop('date_of_birth', None)
             elif isinstance(dob, str):
                 dob_clean = dob.strip()
                 try:
@@ -74,7 +82,7 @@ class RegisterSerializer(serializers.Serializer):
                     datetime.strptime(dob_clean, '%Y-%m-%d')
                     data['date_of_birth'] = dob_clean
                 except ValueError:
-                    data['date_of_birth'] = None
+                    data.pop('date_of_birth', None)
             if 'lat' in data and (data['lat'] == '' or data['lat'] is None):
                 data['lat'] = None
             if 'lng' in data and (data['lng'] == '' or data['lng'] is None):

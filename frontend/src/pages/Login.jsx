@@ -46,7 +46,12 @@ export default function Login() {
       if (data?.code === 'EMAIL_NOT_VERIFIED') {
         setUnverifiedEmail(data.email || '');
         setUnverifiedModal(true);
-        toast.error('Email not verified. Please enter the OTP sent to your email.');
+        if (data?.dev_otp) {
+          toast.success(`[DEV MODE] OTP: ${data.dev_otp}`, { duration: 10000 });
+          setOtpCode(data.dev_otp);
+        } else {
+          toast.error('Email not verified. Please enter the OTP sent to your email.');
+        }
       } else {
         toast.error(data?.detail || 'Invalid username or password');
       }
@@ -92,8 +97,13 @@ export default function Login() {
   const handleResendOtp = async () => {
     if (cooldown > 0) return;
     try {
-      await api.post('auth/resend-otp/', { email: unverifiedEmail });
-      toast.success('A new OTP has been sent to your email.');
+      const res = await api.post('auth/resend-otp/', { email: unverifiedEmail });
+      if (res.data?.dev_otp) {
+        toast.success(`[DEV MODE] OTP: ${res.data.dev_otp}`, { duration: 8000 });
+        setOtpCode(res.data.dev_otp);
+      } else {
+        toast.success('A new OTP has been sent to your email.');
+      }
       setCooldown(60);
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Could not resend OTP.');

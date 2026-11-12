@@ -80,6 +80,29 @@ export default function Users() {
   const [editForm, setEditForm] = useState({});
   const [savingEdit, setSavingEdit] = useState(false);
 
+  // Duplicate Conflict & Release States
+  const [createConflict, setCreateConflict] = useState(null);
+  const [editConflict, setEditConflict] = useState(null);
+  const [releaseModalUser, setReleaseModalUser] = useState(null);
+  const [releaseReason, setReleaseReason] = useState('Admin manual release of identifiers');
+  const [releasing, setReleasing] = useState(false);
+
+  const handleReleaseIdentifiers = async (uId, reason) => {
+    setReleasing(true);
+    try {
+      const res = await api.post(`superadmin/users/${uId}/release-identifiers/`, { reason });
+      toast.success(res.data.detail || 'Identifiers released successfully.');
+      setReleaseModalUser(null);
+      setCreateConflict(null);
+      setEditConflict(null);
+      fetchUsers();
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to release identifiers');
+    } finally {
+      setReleasing(false);
+    }
+  };
+
   const fetchUsers = async () => {
     setLoading(true);
     try {
@@ -164,6 +187,7 @@ export default function Users() {
       await api.post('superadmin/users/', payload);
       toast.success(`User ${createForm.username} created successfully!`);
       setDrawerOpen(false);
+      setCreateConflict(null);
       setCreateForm({
         username: '', password: '', full_name: '', phone: '', email: '', reason: '',
         restaurant_name: '', cuisines: 'South Indian, Biryani', address: 'Anna Nagar, Chennai',
@@ -175,8 +199,24 @@ export default function Users() {
       });
       fetchUsers();
     } catch (err) {
-      const msg = err.response?.data?.username?.[0] || err.response?.data?.password?.[0] || err.response?.data?.detail || 'Failed to create user';
-      toast.error(msg);
+      const d = err.response?.data;
+      if (d?.code === 'duplicate' || d?.errors) {
+        const errSource = d.errors || d;
+        const msg = Object.values(errSource)[0]?.[0] || Object.values(errSource)[0] || 'Duplicate identifier collision';
+        toast.error(msg);
+        const detailKey = Object.keys(d.details || {})[0];
+        const detailObj = detailKey ? d.details[detailKey] : null;
+        setCreateConflict({
+          message: msg,
+          field: detailKey,
+          details: detailObj,
+          can_restore: detailObj?.can_restore,
+          user_id: detailObj?.user_id,
+        });
+      } else {
+        const msg = err.response?.data?.username?.[0] || err.response?.data?.password?.[0] || err.response?.data?.detail || 'Failed to create user';
+        toast.error(msg);
+      }
     } finally {
       setCreating(false);
     }
@@ -745,6 +785,69 @@ export default function Users() {
 
             {/* Form */}
             <form onSubmit={handleCreateUser} style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.1rem', flex: 1 }}>
+              {/* Conflict Alert Banner */}
+              {createConflict && (
+                <div style={{
+                  background: '#FFF1F2',
+                  border: '1px solid #FECDD3',
+                  borderRadius: 'var(--radius-md)',
+                  padding: '12px 14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px'
+                }}>
+                  <div style={{ fontSize: '0.82rem', color: '#9F1239', fontWeight: 600 }}>
+                    ⚠️ {createConflict.message}
+                  </div>
+                  {createConflict.can_restore && (
+                    <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await api.post(`superadmin/users/${createConflict.user_id}/restore/`, { reason: 'Restored from Create Drawer' });
+                            toast.success('User restored successfully!');
+                            setCreateConflict(null);
+                            setDrawerOpen(false);
+                            fetchUsers();
+                          } catch (rErr) {
+                            toast.error(rErr.response?.data?.detail || 'Failed to restore user');
+                          }
+                        }}
+                        style={{
+                          padding: '6px 12px',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          borderRadius: 6,
+                          background: '#059669',
+                          color: '#fff',
+                          border: 'none',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Restore User
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReleaseModalUser({ id: createConflict.user_id, name: createConflict.details?.name || 'Deleted account' })}
+                        style={{
+                          padding: '6px 12px',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          borderRadius: 6,
+                          background: '#DC2626',
+                          color: '#fff',
+                          border: 'none',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Release Identifiers
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Account Credentials */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
                 <div>
@@ -1455,6 +1558,59 @@ export default function Users() {
                 style={{ padding: '0.55rem 1.25rem', border: '1px solid var(--border)', backgroundColor: 'transparent', borderRadius: 6, fontWeight: 600, cursor: 'pointer' }}
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* RELEASE IDENTIFIERS MODAL */}
+      {releaseModalUser && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.5)' }}>
+          <div style={{ width: 440, maxWidth: '90%', backgroundColor: 'var(--surface)', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-xl)', padding: '1.5rem' }}>
+            <h3 style={{ margin: '0 0 0.5rem', fontSize: '1.1rem', fontWeight: 800, color: '#DC2626' }}>
+              Release User Identifiers
+            </h3>
+            <p style={{ fontSize: '0.85rem', color: 'var(--muted)', margin: '0 0 1rem' }}>
+              Are you sure you want to release the identifiers for <strong>{releaseModalUser.name}</strong>?
+              If the user has order/payment history, their identifiers will be anonymized while preserving historical records. If they have 0 history, the account will be permanently hard-deleted.
+            </p>
+            <div style={{ marginBottom: '1.25rem' }}>
+              <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+                Reason for Release *
+              </label>
+              <textarea
+                rows={2}
+                value={releaseReason}
+                onChange={(e) => setReleaseReason(e.target.value)}
+                placeholder="Audit reason required..."
+                style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--border)', fontSize: '0.85rem' }}
+              />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              <button
+                type="button"
+                onClick={() => setReleaseModalUser(null)}
+                style={{ padding: '7px 14px', borderRadius: 6, border: '1px solid var(--border)', background: 'transparent', cursor: 'pointer', fontSize: '0.82rem' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={releasing || !releaseReason.trim()}
+                onClick={() => handleReleaseIdentifiers(releaseModalUser.id, releaseReason)}
+                style={{
+                  padding: '7px 16px',
+                  borderRadius: 6,
+                  border: 'none',
+                  background: '#DC2626',
+                  color: '#fff',
+                  fontWeight: 700,
+                  cursor: releasing || !releaseReason.trim() ? 'not-allowed' : 'pointer',
+                  fontSize: '0.82rem'
+                }}
+              >
+                {releasing ? 'Releasing...' : 'Confirm Release'}
               </button>
             </div>
           </div>

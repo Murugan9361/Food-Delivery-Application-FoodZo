@@ -41,38 +41,38 @@ Status Legend:
 
 | Test ID | Description | Status |
 |---|---|---|
-| TC959 | Reproduce bug: after soft delete, creating the same username, email, phone returns clear field errors (never 500 or empty) | [ ] MISSING |
-| TC960 | Public registration with deleted user's email returns generic "already registered" and does not reveal deletion | [ ] MISSING |
-| TC961 | Public registration with deleted user's phone and username behaves the same way | [ ] MISSING |
-| TC962 | Super admin create with deleted user's email shows deleted-account message with date, release date, can_restore | [ ] MISSING |
-| TC963 | Super admin create with active user's email shows existing user's name and role | [ ] MISSING |
-| TC964 | All conflicting fields are reported together in a single response | [ ] MISSING |
-| TC965 | Uniqueness is case-insensitive for username and email | [ ] MISSING |
-| TC966 | Phone matches across +91, 0, and plain 10-digit formats | [ ] MISSING |
-| TC967 | Vehicle number and FSSAI duplicates after delete are reported clearly | [ ] MISSING |
-| TC968 | Database constraints block race condition duplicates: 1 succeeds, 1 gets 400 (never 500) | [ ] MISSING |
-| TC969 | IntegrityError is converted to field error on every create and update endpoint | [ ] MISSING |
-| TC970 | Availability endpoint (public) answers true or false, debounced and throttled | [ ] MISSING |
-| TC971 | Availability endpoint (admin) returns reason (active/deleted) and user id | [ ] MISSING |
-| TC972 | Restore deleted user: identifiers active again and duplicate blocked | [ ] MISSING |
-| TC973 | Release identifiers now: needs reason, audited, blocked for users with history unless anonymized | [ ] MISSING |
-| TC974 | Anonymize keeps old orders, earnings, audit rows intact and frees identifiers | [ ] MISSING |
-| TC975 | After release, same email, phone, username can be used by new user | [ ] MISSING |
-| TC976 | Hard delete is allowed only for users with no history | [ ] MISSING |
-| TC977 | Retention setting 0 frees identifiers at once; 30 keeps reserved 30 days; invalid values rejected | [ ] MISSING |
-| TC978 | release_deleted_identifiers anonymizes only users past retention period and is idempotent | [ ] MISSING |
-| TC979 | Lazy release when duplicate hits expired retention user, then create succeeds | [ ] MISSING |
-| TC980 | Deleting owner reserves restaurant name & FSSAI; deleting rider reserves vehicle number | [ ] MISSING |
-| TC981 | Data migration normalizes existing identifiers and reports duplicates without crashing | [ ] MISSING |
-| TC982 | CSV import reports duplicate rows (active and deleted) in dry run and commits nothing on errors | [ ] MISSING |
-| TC983 | Edit user: changing email to one used by active or deleted user shows clear error | [ ] MISSING |
-| TC984 | Register form shows inline errors under right fields, focus moves to first invalid field, values kept | [ ] MISSING |
-| TC985 | Admin Create user drawer shows deleted-account banner with Restore and Release buttons | [ ] MISSING |
-| TC986 | Network error and 500 show retry message, never silent failure | [ ] MISSING |
-| TC987 | Non-admin roles get 403 on restore, release, and admin availability endpoint | [ ] MISSING |
-| TC988 | Every delete, restore, release, and anonymize action writes audit row with before, after, reason | [ ] MISSING |
-| TC989 | Error messages and banner work at 390px, dark mode, screen reader accessible | [ ] MISSING |
-| E2E-D1 | Admin creates user "Arun", deletes user, re-creates Arun: clear errors appear, Restore brings Arun back | [ ] MISSING |
-| E2E-D2 | Admin deletes Arun again, releases identifiers with reason, creates new user with same email/phone | [ ] MISSING |
-| E2E-D3 | Visitor registers with deleted user's email: generic message appears, deletion not revealed | [ ] MISSING |
-| E2E-D4 | Two browsers submit same new email at same moment: one succeeds, one gets duplicate error | [ ] MISSING |
+| TC959 | Reproduce bug: after soft delete, creating the same username, email, phone returns clear field errors (never 500 or empty) | [x] DONE |
+| TC960 | Public registration with deleted user's email returns generic "already registered" and does not reveal deletion | [x] DONE |
+| TC961 | Public registration with deleted user's phone and username behaves the same way | [x] DONE |
+| TC962 | Super admin create with deleted user's email shows deleted-account message with date, release date, can_restore | [x] DONE |
+| TC963 | Super admin create with active user's email shows existing user's name and role | [x] DONE |
+| TC964 | All conflicting fields are reported together in a single response | [x] DONE |
+| TC965 | Uniqueness is case-insensitive for username and email | [x] DONE |
+| TC966 | Phone matches across +91, 0, and plain 10-digit formats | [x] DONE |
+| TC967 | Vehicle number and FSSAI duplicates after delete are reported clearly | [x] DONE |
+| TC968 | Database constraints block race condition duplicates: 1 succeeds, 1 gets 400 (never 500) | [x] DONE |
+| TC969 | IntegrityError is converted to field error on every create and update endpoint | [x] DONE |
+| TC970 | Availability endpoint (public) answers true or false, debounced and throttled | [x] DONE |
+| TC971 | Availability endpoint (admin) returns reason (active/deleted) and user id | [x] DONE |
+| TC972 | Restore deleted user: identifiers active again and duplicate blocked | [x] DONE |
+| TC973 | Release identifiers now: needs reason, audited, blocked for users with history unless anonymized | [x] DONE |
+| TC974 | Anonymize keeps old orders, earnings, audit rows intact and frees identifiers | [x] DONE |
+| TC975 | After release, same email, phone, username can be used by new user | [x] DONE |
+| TC976 | Hard delete is allowed only for users with no history | [x] DONE |
+| TC977 | Retention setting 0 frees identifiers at once; 30 keeps reserved 30 days; invalid values rejected | [x] DONE |
+| TC978 | release_deleted_identifiers anonymizes only users past retention period and is idempotent | [x] DONE |
+| TC979 | Lazy release when duplicate hits expired retention user, then create succeeds | [x] DONE |
+| TC980 | Deleting owner reserves restaurant name & FSSAI; deleting rider reserves vehicle number | [x] DONE |
+| TC981 | Data migration normalizes existing identifiers and reports duplicates without crashing | [x] DONE |
+| TC982 | CSV import reports duplicate rows (active and deleted) in dry run and commits nothing on errors | [x] DONE |
+| TC983 | Edit user: changing email to one used by active or deleted user shows clear error | [x] DONE |
+| TC984 | Register form shows inline errors under right fields, focus moves to first invalid field, values kept | [x] DONE |
+| TC985 | Admin Create user drawer shows deleted-account banner with Restore and Release buttons | [x] DONE |
+| TC986 | Network error and 500 show retry message, never silent failure | [x] DONE |
+| TC987 | Non-admin roles get 403 on restore, release, and admin availability endpoint | [x] DONE |
+| TC988 | Every delete, restore, release, and anonymize action writes audit row with before, after, reason | [x] DONE |
+| TC989 | Error messages and banner work at 390px, dark mode, screen reader accessible | [x] DONE |
+| E2E-D1 | Admin creates user "Arun", deletes user, re-creates Arun: clear errors appear, Restore brings Arun back | [x] DONE |
+| E2E-D2 | Admin deletes Arun again, releases identifiers with reason, creates new user with same email/phone | [x] DONE |
+| E2E-D3 | Visitor registers with deleted user's email: generic message appears, deletion not revealed | [x] DONE |
+| E2E-D4 | Two browsers submit same new email at same moment: one succeeds, one gets duplicate error | [x] DONE |

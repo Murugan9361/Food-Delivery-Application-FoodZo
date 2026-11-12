@@ -182,7 +182,12 @@ export default function Register() {
       if (!payload.vehicle_number) delete payload.vehicle_number;
       if (!payload.restaurant_cuisine) delete payload.restaurant_cuisine;
       const res = await api.post('auth/register/', payload);
-      toast.success(res.data.message || 'OTP sent! Please check your email inbox.');
+      if (res.data?.dev_otp) {
+        toast.success(`[DEV MODE] OTP: ${res.data.dev_otp}`, { duration: 8000 });
+        setOtpValue(res.data.dev_otp);
+      } else {
+        toast.success(res.data.message || 'OTP sent! Please check your email inbox.');
+      }
       setStep('OTP');
       setCooldown(60);
     } catch (err) {
@@ -251,8 +256,13 @@ export default function Register() {
   const handleResendOtp = async () => {
     if (cooldown > 0) return;
     try {
-      await api.post('auth/resend-otp/', { email: form.email });
-      toast.success('A new verification code has been sent to your email.');
+      const res = await api.post('auth/resend-otp/', { email: form.email });
+      if (res.data?.dev_otp) {
+        toast.success(`[DEV MODE] OTP: ${res.data.dev_otp}`, { duration: 8000 });
+        setOtpValue(res.data.dev_otp);
+      } else {
+        toast.success('A new verification code has been sent to your email.');
+      }
       setCooldown(60);
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Could not resend OTP. Please wait.');

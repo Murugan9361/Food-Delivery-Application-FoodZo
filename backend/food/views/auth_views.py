@@ -85,7 +85,7 @@ class RegisterView(APIView):
 
             refresh = RefreshToken.for_user(user)
             request_role = data.get('role', user.profile.role)
-            return Response({
+            resp_payload = {
                 'message': 'Registration successful. Please verify your email with the OTP sent to your email address.',
                 'access': str(refresh.access_token),
                 'refresh': str(refresh),
@@ -93,7 +93,10 @@ class RegisterView(APIView):
                 'email': user.email,
                 'role': request_role,
                 'is_email_verified': False,
-            }, status=status.HTTP_201_CREATED)
+            }
+            if getattr(settings, 'DEBUG', False):
+                resp_payload['dev_otp'] = plain_otp
+            return Response(resp_payload, status=status.HTTP_201_CREATED)
 
         err_keys = set(serializer.errors.keys())
         if err_keys.intersection({'username', 'email', 'phone', 'vehicle_number', 'fssai_number', 'restaurant_name'}):
@@ -168,7 +171,10 @@ class ResendOtpView(APIView):
             is_security=True,
         )
 
-        return Response({'detail': 'A new verification OTP has been sent to your email.'}, status=status.HTTP_200_OK)
+        resp_data = {'detail': 'A new verification OTP has been sent to your email.'}
+        if getattr(settings, 'DEBUG', False):
+            resp_data['dev_otp'] = plain_otp
+        return Response(resp_data, status=status.HTTP_200_OK)
 
 
 class ForgotPasswordView(APIView):
@@ -308,11 +314,23 @@ class LoginView(APIView):
         # Check email verification for registered users
         profile = getattr(user, 'profile', None)
         if profile and not profile.is_email_verified and profile.role != 'SUPER_ADMIN':
-            return Response({
+            resp = {
                 'detail': 'Email not verified. Please verify your email before logging in.',
                 'email': user.email,
                 'code': 'EMAIL_NOT_VERIFIED',
-            }, status=status.HTTP_403_FORBIDDEN)
+            }
+            if getattr(settings, 'DEBUG', False):
+                plain_otp = generate_and_set_email_otp(profile)
+                send_email_async(
+                    to_email=user.email,
+                    template_name='verify_email',
+                    subject='Verify Your Email Address - FoodZo',
+                    context={'user': user, 'otp': plain_otp},
+                    user=user,
+                    is_security=True,
+                )
+                resp['dev_otp'] = plain_otp
+            return Response(resp, status=status.HTTP_403_FORBIDDEN)
 
         refresh = RefreshToken.for_user(user)
         role = profile.role if profile else 'CUSTOMER'

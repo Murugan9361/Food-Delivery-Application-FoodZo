@@ -290,4 +290,61 @@ cd backend
 python manage.py test food.tests.test_twilio_sms_notifications
 ```
 
+---
+
+## 🔒 Duplicate-Identifier Handling & Retention Policy (TC959..TC989)
+
+FoodZo features an enterprise-grade duplicate-identifier protection system across active and soft-deleted accounts:
+
+### 1. Identifier Retention Policy
+- Soft-deleted users reserve their identifiers (`username`, `email`, `phone`, rider `vehicle_number`, owner `fssai_number`, restaurant `name`) for `identifier_retention_days` in `PlatformSetting` (default: 30 days, range 0–365, editable via Super Admin settings).
+- Setting `identifier_retention_days = 0` releases identifiers immediately upon soft-delete.
+- All uniqueness checks inspect active and soft-deleted rows, case-insensitively, with phone normalized to E.164 (`+91XXXXXXXXXX`) and email trimmed and lowercased.
+
+### 2. Management Commands
+- **Automatic Retention Expiration & Identifier Release**:
+  ```powershell
+  python manage.py release_deleted_identifiers [--dry-run]
+  ```
+  Anonymizes expired soft-deleted users (`deleted_<id>`, `deleted+<id>@invalid.local`, phone cleared) and writes `AuditLog` rows. Also runs lazily when a collision hits an expired account.
+
+### 3. API Error Response Shape (HTTP 400)
+When duplicate identifiers are submitted, the API returns a structured 400 error reporting all conflicting fields at once:
+```json
+{
+  "code": "duplicate",
+  "errors": {
+    "username": ["This username is already taken. Please choose another."],
+    "email": ["This email is already registered. Log in or reset your password."],
+    "phone": ["This phone number is already registered. Log in or reset your password."]
+  },
+  "details": {}
+}
+```
+For Super Admin endpoints, `details` includes rich restoration metadata:
+```json
+{
+  "code": "duplicate",
+  "errors": {
+    "email": ["This email belongs to a deleted account (deleted on 2026-11-12, identifiers reserved until 2026-12-12)."]
+  },
+  "details": {
+    "email": {
+      "is_deleted": true,
+      "user_id": 60,
+      "name": "Karthik Raja",
+      "deleted_at": "2026-11-12T07:31:59Z",
+      "release_on": "2026-12-12T07:31:59Z",
+      "can_restore": true
+    }
+  }
+}
+```
+
+### 4. Automated Duplicate Identifier Test Suite
+```powershell
+cd backend
+python manage.py test food.tests.test_duplicate_identifiers
+```
+
 
